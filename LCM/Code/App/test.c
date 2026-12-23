@@ -21,8 +21,8 @@ void Test_Charge(void)
 	{
 		case 0:
 			adc_val = Read_ADC_Value(3);
-			charge_voltage = (float)(adc_val*0.0257080078125);
-			if(charge_voltage > 1.5)  //充电器插入
+			charge_voltage = (float)(adc_val*0.0257080078125f);
+			if(charge_voltage > 1.5f)  //充电器插入
 			{
 				Test_Counter = 0;
 				test_charge = 1;
@@ -33,8 +33,8 @@ void Test_Charge(void)
 			if(Test_Counter >= 1000) //延时1S
 			{
 				adc_val = Read_ADC_Value(3);
-				charge_voltage = (float)(adc_val*0.0257080078125);
-				if(charge_voltage > 1.5) //充电器确实插入
+				charge_voltage = (float)(adc_val*0.0257080078125f);
+				if(charge_voltage > 1.5f) //充电器确实插入
 				{
 					CHARGE_ON;   //打开充电口
 					test_charge = 2;
@@ -49,8 +49,8 @@ void Test_Charge(void)
 			
 		case 2:	
 			adc_val = Read_ADC_Value(3);
-			charge_voltage = (float)(adc_val*0.0257080078125);
-			if(charge_voltage < 1.0)  //充电器拔出
+			charge_voltage = (float)(adc_val*0.0257080078125f);
+			if(charge_voltage < 1.0f)  //充电器拔出
 			{
 				CHARGE_OFF;  //关闭充电口
 				test_charge = 0;
@@ -216,13 +216,13 @@ void Test_ADC(void)
 	{
 		case 0:
 			adc_val = Read_ADC_Value(1);
-		  adc1_voltage = adc_val*0.0012890625;
+		  adc1_voltage = adc_val*0.0012890625f;
 
 			adc_val = Read_ADC_Value(2);
-		  adc2_voltage = adc_val*0.0012890625;
+		  adc2_voltage = adc_val*0.0012890625f;
 
 			adc_val = Read_ADC_Value(3);
-			charge_voltage = (float)(adc_val*0.0257080078125);
+			charge_voltage = (float)(adc_val*0.0257080078125f);
 		
 			Test_Counter = 0;
 			test_adc = 1;
@@ -237,7 +237,7 @@ void Test_ADC(void)
 		
 		case 2:
 			adc_val = Read_ADC_Value(2);
-		    adc2_voltage = adc_val*0.0008056640625;
+		    adc2_voltage = adc_val*0.0008056640625f;
 		
 			Test_Counter = 0;
 			test_adc = 3;
@@ -252,7 +252,7 @@ void Test_ADC(void)
 			
 		case 4:
 			adc_val = Read_ADC_Value(3);
-			charge_voltage = (float)(adc_val*0.0257080078125);
+			charge_voltage = (float)(adc_val*0.0257080078125f);
 		
 			Test_Counter = 0;
 			test_adc = 5;

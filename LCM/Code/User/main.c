@@ -88,7 +88,7 @@ int main(void)
 #endif
 
 #ifdef ADV2
-	Charge_Voltage = 3.3;
+	Charge_Voltage = 3.3f;
 	Power_Time = 0;
 #endif
 

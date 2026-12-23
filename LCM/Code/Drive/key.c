@@ -7,7 +7,7 @@
  *  KEY1_State = 3  长按
  *  KEY1_State = 4  三按
  */
-uint8_t KEY1_State = 0;  
+volatile uint8_t KEY1_State = 0;
 
 /**************************************************
  * @brie   :KEY_Init()

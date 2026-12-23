@@ -36,7 +36,7 @@ typedef struct {
 }lcmConfig_t;
 
 extern uint8_t VESC_RX_Buff[80];
-extern uint8_t VESC_RX_Flag;
+extern volatile uint8_t VESC_RX_Flag;
 extern dataPackage data;
 extern lcmConfig_t lcmConfig;
 extern uint8_t errCode;

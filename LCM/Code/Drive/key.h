@@ -7,7 +7,7 @@
 
 #define KEY1 ((GPIOC->IDR>>3)&1)
 
-extern uint8_t KEY1_State;
+extern volatile uint8_t KEY1_State;
 
 void KEY_Init(void);
 void KEY1_Scan(void);

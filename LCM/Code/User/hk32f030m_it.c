@@ -149,6 +149,13 @@ void TIM6_IRQHandler(void)
 		Shutdown_Time_S++;
 		Flashlight_Detection_Time++;
 		Charger_Detection_1ms++;
+		if (Brake_Flag) {
+			if (Brake_Time < 200) Brake_Time++;
+			Brake_Flash_Time++;
+		} else {
+			Brake_Time = 0;
+			Brake_Flash_Time = 0;
+		}
 
 		// 16bit counters overflow quickly, don't let them:
 		if (Power_Time < 30000)

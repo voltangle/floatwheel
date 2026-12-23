@@ -15,15 +15,15 @@
 #ifndef   VESC_SHUTDOWN_TIME
 #define   VESC_SHUTDOWN_TIME      	1000
 #endif
-#define   DUTY_CYCLE          		0.9
-#define   VOLTAGE_RECEIPT     		0.02
+#define   DUTY_CYCLE          		0.9f
+#define   VOLTAGE_RECEIPT     		0.02f
 #define	  CHARGE_COMMAND_TIME		1000 		// frequency of notifying the float package of current charge state
 /*******************************************************************************/
 #define   VESC_RPM_WIDTH      		-200
 #define   WS2812_1_BRIGHTNESS 		20
 #define   WS2812_2_BRIGHTNESS 		10
 #define   WS2812_3_BRIGHTNESS 		5
-#define   CHARGE_CURRENT			0.12
+#define   CHARGE_CURRENT			0.12f
 #define   DETECTION_SWITCH_TIME     500
 #define   CHARGER_DETECTION_DELAY	1000
 #define   NUM_LEDS 					10
@@ -31,6 +31,7 @@
 
 void LED_Task(void);
 void KEY1_Task(void);
+void Power_Shutdown_Request(void);
 void WS2812_Task(void);
 void Power_Task(void);
 void Charge_Task(void);

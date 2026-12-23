@@ -1408,6 +1408,7 @@ typedef enum {
 
 typedef enum {
 	LCM_COMMAND_EXTERNAL_SHUTDOWN_STATUS = 0,		// shutdown status notification
+	LCM_COMMAND_BUZZER = 1,						// two-byte big-endian duration in milliseconds
 } LCM_commands;
 
 typedef enum {
@@ -1419,7 +1420,6 @@ typedef enum {
 typedef enum {
 	IDLE_MODE_HYBRID = 0,
 	IDLE_MODE_BATTERY = 1,
-	IDLE_MODE_KNIGHT_RIDER = 2,
 } StatusBarIdleMode;
 
 

@@ -39,6 +39,22 @@ Build scripts are also included [^7]: `LCM/build.sh` (Linux / Mac OS) `LCM/build
 
 They build firmware for all 5 configurations, then copy the created `lcm_<device>.hex` files into the `LCM` directory. The intention is to use them when releasing new versions until a future solution is reached.
 
+### Building with GCC (no Keil)
+
+Install the Arm GNU Toolchain (`arm-none-eabi-gcc`, `arm-none-eabi-objcopy`,
+and `arm-none-eabi-size`), then build from the repository root:
+
+```sh
+make -C LCM
+```
+
+This builds the ADV2 firmware by default. Select another supported target with
+`TARGET=ADV-P42A`, `TARGET=ADV-DG40`, `TARGET=GTV`, `TARGET=PintV`, or
+`TARGET=XRV`, for example `make -C LCM TARGET=ADV-P42A`. The ELF, map, and HEX
+files are written under `LCM/build-gcc/`. No Keil tools or device pack are
+required. The linker enforces the HK32F030MF4P6's 16 KiB flash limit; the
+Arm GNU Toolchain's nano C library is used to keep the image small.
+
 [^1]: This should be suggested automatically
 [^2]: Located on the bottom bar, will show either Arm Tools: x or Installing...(xx%)
 [^3]: This process takes quite some time. Check `Output -> Arm Tools` for details

@@ -10,7 +10,7 @@
 #define		WS2812_1	0xFF 	//1Âë
 #define		WS2812_R	0x00  	//¸´Î»Âë
 
-extern uint16_t WS2812_Counter;
+extern volatile uint16_t WS2812_Counter;
 extern uint8_t WS2812_Buff[WS2812_N][24];
 
 void WS2812_Init(void);

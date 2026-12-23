@@ -7,6 +7,9 @@
 	Power_Flag = 3; VESC powered off, the board is powered by the charger.
 */
 uint8_t Power_Flag = 0;
+volatile uint8_t Brake_Flag = 0;
+volatile uint16_t Brake_Time = 0;
+volatile uint16_t Brake_Flash_Time = 0;
 /*
 	Charge_Flag = 0; Just powered on.
 	Charge_Flag = 1; Ready for charging.
@@ -53,36 +56,36 @@ uint8_t Vesc_Data_Ready = 0;
 /*
 	Time of buzzer ringing
 */
-uint16_t Buzzer_Time = 0;
+volatile uint16_t Buzzer_Time = 0;
 
 /*
 	Charging timing
 */
-uint16_t Charge_Time = 0;
+volatile uint16_t Charge_Time = 0;
 /*
 	Lighting
 */
-uint16_t Flashlight_Time = 0;
+volatile uint16_t Flashlight_Time = 0;
 /*
 	Start time
 */
-uint16_t Power_Time = 0;
+volatile uint16_t Power_Time = 0;
 /*
 	Serial port communication
 */
-uint16_t Usart_Time = 0;
+volatile uint16_t Usart_Time = 0;
 /*
 	ADC sampling time.
 */
-uint16_t ADC_Time = 0;
+volatile uint16_t ADC_Time = 0;
 /*
 	Time the board has been idle (aka not running)
 */
-uint16_t Idle_Time = 0;
+volatile uint16_t Idle_Time = 0;
 /*
 	Shutdown counter, milliseconds and minutes
 */
-uint16_t Shutdown_Time_S = 0;
+volatile uint16_t Shutdown_Time_S = 0;
 uint8_t Shutdown_Time_M = 0;
 /*
 	ADC1
@@ -115,7 +118,7 @@ uint8_t Buzzer_Frequency = 0;
 /*
 	 When the button is double-clicked without pressing it, the headlight stays on for 3 seconds.
 */
-uint16_t Flashlight_Detection_Time = 0;
+volatile uint16_t Flashlight_Detection_Time = 0;
 /*
 	Charging current and voltage original values
 */
@@ -128,11 +131,11 @@ uint8_t V_I = 1;
 /*
 	Counter used while detecting end of charging
 */
-uint16_t Shutdown_Cnt = 0;
+volatile uint16_t Shutdown_Cnt = 0;
 /*
 	Charger detection time.
 */
-uint16_t Charger_Detection_1ms = 0;
+volatile uint16_t Charger_Detection_1ms = 0;
 
 /*
 	The current brightness of the headlights, to slowly ramp up to target brightness

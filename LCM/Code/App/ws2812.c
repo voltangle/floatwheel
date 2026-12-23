@@ -1,6 +1,6 @@
 #include "ws2812.h"
 
-uint16_t WS2812_Counter = 0;
+volatile uint16_t WS2812_Counter = 0;
 uint8_t WS2812_Buff[WS2812_N][24];
 
 /**************************************************

@@ -11,15 +11,18 @@ extern uint8_t WS2812_Flag;
 extern uint8_t Power_Display_Flag;
 extern uint8_t Buzzer_Flag;
 extern uint8_t Vesc_Data_Ready;
+extern volatile uint8_t Brake_Flag;
+extern volatile uint16_t Brake_Time;
+extern volatile uint16_t Brake_Flash_Time;
 
-extern uint16_t Buzzer_Time;
-extern uint16_t Charge_Time;
-extern uint16_t Flashlight_Time;
-extern uint16_t Power_Time;
-extern uint16_t Usart_Time;
-extern uint16_t ADC_Time;
-extern uint16_t Idle_Time;
-extern uint16_t Shutdown_Time_S;
+extern volatile uint16_t Buzzer_Time;
+extern volatile uint16_t Charge_Time;
+extern volatile uint16_t Flashlight_Time;
+extern volatile uint16_t Power_Time;
+extern volatile uint16_t Usart_Time;
+extern volatile uint16_t ADC_Time;
+extern volatile uint16_t Idle_Time;
+extern volatile uint16_t Shutdown_Time_S;
 extern uint8_t Shutdown_Time_M;
 
 extern float ADC1_Val;
@@ -28,11 +31,11 @@ extern float Charge_Voltage;
 extern uint8_t Gear_Position;
 extern uint8_t WS2812_Measure;
 extern uint8_t Buzzer_Frequency;
-extern uint16_t Flashlight_Detection_Time;
+extern volatile uint16_t Flashlight_Detection_Time;
 extern float Charge_Current;
 extern uint8_t V_I;
-extern uint16_t Shutdown_Cnt;
-extern uint16_t Charger_Detection_1ms;
+extern volatile uint16_t Shutdown_Cnt;
+extern volatile uint16_t Charger_Detection_1ms;
 
 // Directional headlight brightness: positive = forward, negative = reverse
 extern int Current_Headlight_Brightness;

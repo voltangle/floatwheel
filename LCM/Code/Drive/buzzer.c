@@ -3,7 +3,7 @@
 
 #ifdef USE_BUZZER
 
-uint16_t Buzzer_Counter = 0;
+volatile uint16_t Buzzer_Counter = 0;
 
 /**************************************************
  * @brie   :Buzzer_Init()

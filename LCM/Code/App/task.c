@@ -5,6 +5,101 @@
 
 #define  BOOT_ANIMATION_COUNT  3
 #define  STATUS_BAR_IDLE_MODE_COUNT  2
+#define  STARTUP_ANIMATION_MS  1000
+#define  SHUTDOWN_ANIMATION_MS 920
+#define  EXTERNAL_SHUTDOWN_RECOVERY_MS 5000
+
+enum {
+	POWER_ANIMATION_NONE = 0,
+	POWER_ANIMATION_STARTUP,
+	POWER_ANIMATION_SHUTDOWN
+};
+
+static uint8_t power_animation = POWER_ANIMATION_NONE;
+static uint8_t saved_ws2812_display_flag;
+static uint8_t saved_ws2812_flag;
+static uint8_t saved_power_display_flag;
+static uint8_t saved_charge_flag;
+static uint8_t saved_ws2812_measure;
+static int saved_headlight_target;
+static int saved_headlight_current;
+
+static float animation_coverage(float x)
+{
+	return x <= 0.0f ? 0.0f : (x >= 1.0f ? 1.0f : x);
+}
+
+static float animation_ease_out_quint(float t)
+{
+	float u = 1.0f - animation_coverage(t);
+	return 1.0f - u*u*u*u*u;
+}
+
+static float animation_sweep(float ms)
+{
+	return (NUM_LEDS + 4) *
+		animation_ease_out_quint(0.5f * animation_coverage(ms / 420.0f)) /
+		0.96875f;
+}
+
+static void WS2812_Power_Animation(uint8_t reverse)
+{
+	uint16_t duration = reverse ? SHUTDOWN_ANIMATION_MS : STARTUP_ANIMATION_MS;
+	float t = Power_Time < duration ? Power_Time : duration;
+	float head, tail, gauge, progress;
+	uint8_t i;
+	uint8_t red = WS2812_Measure;
+	uint8_t green = Power_Display_Flag > 20 ? WS2812_Measure : 0;
+	uint8_t blue = Power_Display_Flag > 40 ? WS2812_Measure : 0;
+
+	if (reverse) {
+		t = t <= 580.0f ? 1000.0f - t :
+			(duration - t) * (420.0f / 340.0f);
+	}
+
+	head = animation_sweep(t);
+	tail = animation_sweep((t - 60.0f) * (420.0f / 680.0f));
+	progress = animation_coverage((t - 420.0f) / 580.0f);
+	if (!reverse) {
+		progress = progress / (3.0f - 2.0f * progress);
+	}
+	gauge = (Power_Display_Flag / 10.0f) * animation_ease_out_quint(progress);
+
+	for (i = 0; i < NUM_LEDS; i++) {
+		float fill = animation_coverage(head - i) -
+			animation_coverage(tail - i) + animation_coverage(gauge - i);
+		if (fill < 0.0f) fill = 0.0f;
+		if (fill > 1.0f) fill = 1.0f;
+		WS2812_Set_Colour(i,
+			(uint8_t)(red * fill + 0.5f),
+			(uint8_t)(green * fill + 0.5f),
+			(uint8_t)(blue * fill + 0.5f));
+	}
+
+	if (Power_Time >= duration) {
+		power_animation = POWER_ANIMATION_NONE;
+		if (reverse) WS2812_Display_Flag = 0;
+	}
+}
+
+void Power_Shutdown_Request(void)
+{
+	if (Power_Flag != 2 || Charge_Flag == 2) return;
+
+	saved_ws2812_display_flag = WS2812_Display_Flag;
+	saved_ws2812_flag = WS2812_Flag;
+	saved_power_display_flag = Power_Display_Flag;
+	saved_charge_flag = Charge_Flag;
+	saved_ws2812_measure = WS2812_Measure;
+	saved_headlight_target = Target_Headlight_Brightness;
+	saved_headlight_current = Current_Headlight_Brightness;
+	Vesc_Data_Ready = false;
+
+	Power_Flag = 5;
+	Power_Time = 0;
+	Idle_Time = 0;
+	power_animation = POWER_ANIMATION_SHUTDOWN;
+}
 
 /**************************************************
 + * Reset LCM Config
@@ -101,11 +196,11 @@ void KEY1_Task(void)
 			if(Power_Flag == 2) // Boot completed
 			{
 #ifdef ADV2
-				Power_Flag = 5;  // external power off
+				Power_Shutdown_Request();
 #else
 				Power_Flag = 4;  // VESC power off
-#endif
 				Power_Time = 0;
+#endif
 			}
 		break;
 
@@ -253,7 +348,7 @@ static void WS2812_VESC(void)
 void WS2812_Boot(void)
 {
 	uint8_t i;
-	uint8_t num = floor(Power_Time / (VESC_BOOT_TIME/10)) + 1;
+	uint8_t num = Power_Time / (VESC_BOOT_TIME / 10) + 1;
 	uint8_t bootAnims[10][3] = {
 		// Default (blue...green)
 		//{{10,0,30}, {9,3,27}, {8,6,24}, {7,9,21}, {6,12,18}, {5,15,15}, {4,18,12}, {3,21,9}, {2,24,6}, {1,27,3}},
@@ -284,7 +379,7 @@ void WS2812_Boot(void)
 void WS2812_Shutdown(void)
 {
 	uint8_t brightness = 100;
-	int num = 10 - floor(Power_Time / 100);
+	int num = 10 - Power_Time / 100;
 	if (num < 1) {
 		num = 1;
 	}
@@ -346,64 +441,17 @@ static void WS2812_Disabled(void)
 	WS2812_Set_AllColours(5, 6, brightness, 0, 0);
 }
 
-static void WS2818_Knight_Rider(uint8_t brightness) {
-	#define ANIMATION_TICK_TIME 6
-	#define TAIL_LENGTH 4
-	static uint8_t frame = 0;
-	static int8_t direction = 1;
-	static int8_t position = 0;
+#define IDLE_WARNING_INTERVAL_MS 10000
 
-	if (frame >= ANIMATION_TICK_TIME) {
-		frame = 0;
-
-		for (uint8_t i = 0; i < NUM_LEDS; i++) {
-			int8_t distanceToTail = (direction == 1) ? position - i : i - position;
-
-			// Allow wrap around effect
-			if (direction == 1 && i > position) {
-				distanceToTail = i + position;
-			} else if (direction == -1 && i < position) {
-				distanceToTail = (NUM_LEDS - position - 1) + (NUM_LEDS - i - 1);
-			}
-
-
-			uint8_t brightness = (distanceToTail >= 0 && distanceToTail <= TAIL_LENGTH) ?
-								WS2812_Measure - distanceToTail * (WS2812_Measure / TAIL_LENGTH) : 0;
-
-			
-			WS2812_Set_Colour(i,brightness,0,0);
-		}
-
-		// Move the LED position
-		position += direction;
-
-		// Change direction when reaching the ends
-		if (position == NUM_LEDS - 1  || position == 0) {
-			direction *= -1;
-		}
-	}
-
-	frame++;
-}
-
-#define KR_DELAY_MS 10000
-
-// Idle animation:
+// Keep the battery gauge in idle; retain the periodic low-battery warning.
 static void WS2812_Idle()
 {
-	if (Idle_Time > KR_DELAY_MS) {
-		if (Power_Display_Flag < 10 && Idle_Time <= KR_DELAY_MS + 40) {
+	if (Idle_Time > IDLE_WARNING_INTERVAL_MS) {
+		if (Power_Display_Flag < 10 && Idle_Time <= IDLE_WARNING_INTERVAL_MS + 40) {
 			// Voltage below 10%? Flash bright red for 40ms!
 			WS2812_Set_AllColours(1, 10, 255, 20, 20);
 			return;
 		}
-
-		if (Power_Display_Flag > 30) {
-			// Show KR only above 30% battery
-			WS2818_Knight_Rider(WS2812_Measure);
-			return;
-		}
-		
 		Idle_Time = 0;
 	}
 	// Battery mode
@@ -422,9 +470,9 @@ static void WS2812_Handtest(void)
 
 	// 4 LEDs in the center
 	WS2812_Set_AllColours(4, 7, brightness, pulsate, 0);
-	if(ADC1_Val > 2.0)
+	if(ADC1_Val > 2.0f)
 		WS2812_Set_Colour(0, 0, 0, brightness);
-	if(ADC2_Val > 2.0)
+	if(ADC2_Val > 2.0f)
 		WS2812_Set_Colour(9, 0, 0, brightness);
 }
 
@@ -440,7 +488,11 @@ void WS2812_Task(void)
 	
 	if(Power_Flag == 1) {
 		Idle_Time = 0;
-		WS2812_Boot();
+		uint8_t red_on = Power_Time >= 10000 && ((Power_Time / 500) & 1) == 0;
+		WS2812_Set_AllColours(1, NUM_LEDS, red_on ? 255 : 0, 0, 0);
+	}
+	else if (power_animation != POWER_ANIMATION_NONE) {
+		WS2812_Power_Animation(power_animation == POWER_ANIMATION_SHUTDOWN);
 	}
 	else if(Charge_Flag == 3) { // Battery fully charged
 		WS2812_Set_AllColours(1,10,50,150,50);	// white with a strong green tint
@@ -513,10 +565,20 @@ void Power_Task(void)
 		}
 	}
 	else if (Power_Flag == 5) {
-		if(Power_Time > VESC_SHUTDOWN_TIME)
+		if(Power_Time >= EXTERNAL_SHUTDOWN_RECOVERY_MS)
 		{
-			// BMS should shutdown the board by now, otherwise it was a false positive
+			// If power is still present, cancel shutdown and restore the previous UI.
 			Power_Flag = 2;
+			power_animation = POWER_ANIMATION_NONE;
+			WS2812_Display_Flag = saved_ws2812_display_flag;
+			WS2812_Flag = saved_ws2812_flag;
+			Power_Display_Flag = saved_power_display_flag;
+			Charge_Flag = saved_charge_flag;
+			WS2812_Measure = saved_ws2812_measure;
+			Target_Headlight_Brightness = saved_headlight_target;
+			Current_Headlight_Brightness = saved_headlight_current;
+			Idle_Time = 0;
+			Power_Time = 0;
 		}
 	}
 	
@@ -536,20 +598,13 @@ void Power_Task(void)
 					Power_Time = 0;
 					power_step = 1;
 				break;
-				
-				case 1:
-					if(Power_Time > VESC_BOOT_TIME)
-					{
-						Power_Flag = 2; // Boot completed
-						Gear_Position = 1; // The default setting is 1st gear after power-on.
-						Buzzer_Flag = 2;    // The default buzzer sounds when powering on
-						power_step = 0;
-						WS2812_Display_Flag = 1;
-					}
-				break;
 			}
 			
 		break;	
+
+		case 2:
+			power_step = 0;
+		break;
 
 		case 3:// VESC is shut down (either auto-shutdown or button press)
 			WS2812_Display_Flag = 0;
@@ -780,6 +835,27 @@ void Headlights_Task(void)
 		return;
 	}
 
+	if (Brake_Flag && Brake_Time >= 200) {
+		bool high_brightness = lcmConfig.isSet ?
+			(lcmConfig.headlightBrightness >= 255) : (Gear_Position == 3);
+		bool brake_on = !high_brightness ||
+			(((Brake_Flash_Time + 50) / 125) & 1) == 0;
+
+		LED_F_OFF;
+		LED_B_OFF;
+		if (brake_on) {
+			if (data.isForward) {
+				LED_B_ON
+			} else {
+				LED_F_ON
+			}
+			TIM_SetCompare2(TIM1, 0);
+		} else {
+			TIM_SetCompare2(TIM1, 9999);
+		}
+		return;
+	}
+
 	if ((Target_Headlight_Brightness != 0) || (Current_Headlight_Brightness != 0)) {
 		if (Current_Headlight_Brightness < Target_Headlight_Brightness) {
 			Current_Headlight_Brightness += 3;
@@ -864,6 +940,14 @@ void Buzzer_Task(void)
 		}
 		return;
 	}
+	else if (gear_position_last == 0 && Gear_Position != 0)
+	{
+		// Prime the gear baseline without playing the normal gear-change beep at startup.
+		gear_position_last = Gear_Position;
+		buzzer_step = 0;
+		BUZZER_OFF;
+		return;
+	}
 	else if(Buzzer_Frequency == 0 && gear_position_last == Gear_Position)
 	{
 		BUZZER_OFF;
@@ -876,7 +960,7 @@ void Buzzer_Task(void)
 		switch(buzzer_step)
 		{
 			case 0:
-				sound_frequency = (uint16_t)(-2.78*Buzzer_Frequency+666);
+				sound_frequency = (uint16_t)(-2.78f*Buzzer_Frequency+666.0f);
 				Buzzer_Time = 0;
 				buzzer_step = 1;
 			break;
@@ -954,12 +1038,13 @@ void Usart_Task(void)
 	static uint8_t commandIndex = 0; // Store a rotating index so we can implement relevant frequencies of commands
 	uint8_t result;
 
-	if(Power_Flag != 2)
+	if(Power_Flag != 2 && Power_Flag != 1)
 	{
 		// legacy/motor data
 		data.rpm = 0;
 		data.dutyCycleNow = 0;
 		data.avgInputCurrent = 0;
+		Brake_Flag = false;
 		//data.inpVoltage = 0;
 
 		// float package data
@@ -1016,6 +1101,20 @@ void Usart_Task(void)
 				result = Protocol_Parse(VESC_RX_Buff);
 				
 				Vesc_Data_Ready = (result == 0);
+				if (Power_Flag == 1 && result == 0 &&
+					(VESC_RX_Buff[2] == COMM_GET_VALUES ||
+					 (VESC_RX_Buff[2] == COMM_CUSTOM_APP_DATA &&
+					  VESC_RX_Buff[1] >= 12 &&
+					  VESC_RX_Buff[3] == FLOAT_COMMAND_ID &&
+					  VESC_RX_Buff[4] == FLOAT_COMMAND_LCM_POLL))) {
+					Power_Flag = 2;
+					Gear_Position = 1;
+					WS2812_Measure = status_brightnesses[0];
+					Buzzer_Flag = 2;
+					WS2812_Display_Flag = 1;
+					Power_Time = 0;
+					power_animation = POWER_ANIMATION_STARTUP;
+				}
 				Usart_Time = 0;
 				usart_step = 2;
 
@@ -1085,24 +1184,24 @@ void ADC_Task(void)
 				adc1_val_sum_ave  = Read_ADC_Value(1);
 				adc2_val_sum_ave  = Read_ADC_Value(2);
 				
-				ADC1_Val = (float)(adc1_val_sum_ave*0.0012890625);
-				ADC2_Val = (float)(adc2_val_sum_ave*0.0012890625);
+				ADC1_Val = adc1_val_sum_ave*0.0012890625f;
+				ADC2_Val = adc2_val_sum_ave*0.0012890625f;
 
 #ifdef ADV2
-				Charge_Voltage = (float)(adc_charge_sum_ave*0.0008056640625);
+				Charge_Voltage = adc_charge_sum_ave*0.0008056640625f;
 #else
 				if(V_I == 0)
 				{
 					if(Charge_Time>100)
 					{
-						Charge_Current = (float)(-0.008056640625*adc_charge_sum_ave+16.5);
+						Charge_Current = -0.008056640625f*adc_charge_sum_ave+16.5f;
 					}
 				}
 				else
 				{
 					if(Charge_Time>100)
 					{
-						Charge_Voltage = (float)(adc_charge_sum_ave*0.0257080078125);
+						Charge_Voltage = adc_charge_sum_ave*0.0257080078125f;
 					}
 				}
 #endif
@@ -1167,7 +1266,7 @@ void VESC_State_Task(void)
 	}
 	else if(data.rpm<VESC_RPM)
 	{
-		if(ADC1_Val < 2.0 && ADC2_Val <2.0)
+		if(ADC1_Val < 2.0f && ADC2_Val < 2.0f)
 		{
 			if((data.state == 0) || (data.state >= FAULT_ANGLE_PITCH))
 			{   // disengaged board
@@ -1176,11 +1275,11 @@ void VESC_State_Task(void)
 		}
 		else {
 			WS2812_Display_Flag = 2;
-			if(ADC1_Val > 2.9 && ADC2_Val > 2.9)
+			if(ADC1_Val > 2.9f && ADC2_Val > 2.9f)
 			{
 				WS2812_Flag = 3;
 			}
-			else if(ADC1_Val >2.9)
+			else if(ADC1_Val > 2.9f)
 			{
 				WS2812_Flag = 1;
 			}
@@ -1198,7 +1297,7 @@ void VESC_State_Task(void)
 	}
 	
 	// No movement and no ADCs? Shutdown after timeout (10-30min)
-	if(ADC1_Val > 2.0 || ADC2_Val > 2.0 || data.rpm > 10)
+	if(ADC1_Val > 2.0f || ADC2_Val > 2.0f || data.rpm > 10)
 	{
 		Shutdown_Time_S = 0;
 		Shutdown_Time_M = 0;

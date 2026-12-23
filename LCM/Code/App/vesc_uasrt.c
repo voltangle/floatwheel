@@ -4,7 +4,7 @@
 #include "task.h"
 
 uint8_t VESC_RX_Buff[80];
-uint8_t VESC_RX_Flag = 0;
+volatile uint8_t VESC_RX_Flag = 0;
 
 #ifndef VERSION
 #define VERSION "0_0_0"
@@ -315,11 +315,12 @@ uint8_t Protocol_Parse(uint8_t * message)
 		case COMM_GET_VALUES: 
 
 			ind += 8;
-			data.avgInputCurrent 	= buffer_get_float32(pdata, 100.0, &ind); // negative input current implies braking
+			data.avgInputCurrent 	= buffer_get_float32(pdata, 100.0f, &ind); // negative input current implies braking
+			Brake_Flag = data.avgInputCurrent <= -20.0f;
 			ind += 8; // Skip id/iq currents
-			data.dutyCycleNow 		= buffer_get_float16(pdata, 10.0, &ind);	// duty as value 0..100
+			data.dutyCycleNow 		= buffer_get_float16(pdata, 10.0f, &ind);	// duty as value 0..100
 			data.rpm 				= buffer_get_int32(pdata, &ind);
-			data.inpVoltage 		= buffer_get_float16(pdata, 10.0, &ind);
+			data.inpVoltage 		= buffer_get_float16(pdata, 10.0f, &ind);
 
 			if ((data.rpm > 100) || (data.rpm < -100) || (data.avgInputCurrent > 1) || (data.avgInputCurrent < -1)) {
 				data.state = RUNNING;
@@ -344,16 +345,19 @@ uint8_t Protocol_Parse(uint8_t * message)
 				switch(cmdid)
 				{
 					case LCM_COMMAND_EXTERNAL_SHUTDOWN_STATUS:
-					  if(len != 4) return 1;
+						if(len != 4) return 1;
 						if(Power_Flag == 2 &&
 							 pdata[ind] == 1)  // shutting down
 						{
 #ifdef ADV2
-							Power_Flag = 5;
-							Power_Time = 0;
-							Idle_Time = 0;
+							Power_Shutdown_Request();
 #endif
 						}
+					break;
+
+					case LCM_COMMAND_BUZZER:
+						if(len != 5) return 1;
+						Buzzer_Ring(buffer_get_uint16(pdata, &ind));
 					break;
 				}
 
@@ -377,14 +381,15 @@ uint8_t Protocol_Parse(uint8_t * message)
 				data.pitch = pdata[ind++];
 				data.dutyCycleNow = 0;
 			}
-			data.rpm = buffer_get_float16(pdata, 1.0, &ind);
-			data.avgInputCurrent = buffer_get_float16(pdata, 1.0, &ind);
+			data.rpm = buffer_get_float16(pdata, 1.0f, &ind);
+			data.avgInputCurrent = buffer_get_float16(pdata, 1.0f, &ind);
+			Brake_Flag = data.avgInputCurrent <= -20.0f;
 
-			float v = buffer_get_float16(pdata, 10.0, &ind);
-			if (data.inpVoltage < BATTERY_STRING * 2.5)
+			float v = buffer_get_float16(pdata, 10.0f, &ind);
+			if (data.inpVoltage < BATTERY_STRING * 2.5f)
 				data.inpVoltage = v;
 			else
-				data.inpVoltage = data.inpVoltage * 0.9 + 0.1 * v;
+				data.inpVoltage = data.inpVoltage * 0.9f + 0.1f * v;
 
 			if ((len >= ind + 3)) {
 				// Float package is 0-100 range. Adjust as needed

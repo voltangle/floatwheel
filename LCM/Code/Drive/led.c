@@ -1,6 +1,6 @@
 #include "led.h"
 
-uint16_t LED_Counter = 0;
+volatile uint16_t LED_Counter = 0;
 
 /**************************************************
  * @brie   :LED_Init()
