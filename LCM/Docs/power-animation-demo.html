@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCM power animation demo</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #101318; color: #edf1f7; }
+  body { max-width: 760px; margin: 40px auto; padding: 0 20px; }
+  h1 { font-size: 1.4rem; margin-bottom: .35rem; }
+  p { color: #aab4c3; }
+  .bar { display: flex; gap: 8px; padding: 24px; border: 1px solid #343b48; border-radius: 14px; background: #191e27; }
+  .led { flex: 1; height: 46px; border-radius: 8px; background: #252b35; box-shadow: inset 0 0 0 1px #343b48; }
+  .controls { display: flex; flex-wrap: wrap; gap: 9px; margin: 18px 0; }
+  button { border: 1px solid #454f60; border-radius: 8px; padding: 9px 13px; background: #252d39; color: inherit; cursor: pointer; }
+  button:hover { background: #354052; }
+  .status { min-height: 1.5em; color: #aab4c3; }
+</style>
+</head>
+<body>
+<h1>LCM power animation / brake demo</h1>
+<p>Ten visible LEDs, with the startup/shutdown sweep travelling over a 14-pixel virtual path.</p>
+<div class="bar" id="bar" aria-label="Ten LED status bar"></div>
+<div class="controls">
+  <button id="wait">Simulate startup wait</button>
+  <button id="start">VESC responds / start</button>
+  <button id="shutdown">Long-press shutdown</button>
+  <button id="brake">Toggle regen brake</button>
+  <button id="direction">Toggle direction</button>
+  <button id="brightness">Toggle highest brightness</button>
+</div>
+<div class="status" id="status"></div>
+<script>
+const bar = document.querySelector("#bar");
+const status = document.querySelector("#status");
+const leds = Array.from({length: 10}, () => {
+  const led = document.createElement("div");
+  led.className = "led";
+  bar.append(led);
+  return led;
+});
+let mode = "off", animationStart = 0, waitStart = 0;
+let braking = false, brakeStart = 0, forward = true, high = false;
+const battery = 76, measure = 160;
+const clamp = x => Math.max(0, Math.min(1, x));
+const ease = t => 1 - Math.pow(1 - clamp(t), 5);
+const sweep = ms => 14 * ease(.5 * clamp(ms / 420)) / .96875;
+function fillGauge() {
+  const gauge = battery / 10;
+  for (let i = 0; i < 10; i++) setLed(i, clamp(gauge - i), false);
+}
+function setLed(i, fill, redOnly) {
+  let r = measure, g = battery > 20 ? measure : 0, b = battery > 40 ? measure : 0;
+  if (redOnly) { r = 255; g = 0; b = 0; }
+  leds[i].style.background = fill <= 0 ? "#252b35" :
+    `rgb(${Math.round(r * fill)},${Math.round(g * fill)},${Math.round(b * fill)})`;
+  leds[i].style.boxShadow = fill > 0
+    ? `0 0 ${Math.round(20 * fill)}px rgba(${r},${g},${b},.45)`
+    : "inset 0 0 0 1px #343b48";
+}
+function paintAnimation(now) {
+  const reverse = mode === "shutdown";
+  const duration = reverse ? 920 : 1000;
+  let t = Math.min(now - animationStart, duration);
+  if (reverse) t = t <= 580 ? 1000 - t : (duration - t) * 420 / 340;
+  const head = sweep(t);
+  const tail = sweep((t - 60) * 420 / 680);
+  let progress = clamp((t - 420) / 580);
+  if (!reverse) progress /= 3 - 2 * progress;
+  const gauge = battery / 10 * ease(progress);
+  for (let i = 0; i < 10; i++) {
+    const fill = clamp(clamp(head - i) - clamp(tail - i) + clamp(gauge - i));
+    setLed(i, fill, false);
+  }
+  if (now - animationStart >= duration) {
+    if (reverse) {
+      mode = "off";
+      fillGauge();
+      status.textContent = "Shutdown animation complete; recovery/board-off decision occurs at 5 seconds.";
+    } else {
+      mode = "normal";
+      fillGauge();
+      status.textContent = "VESC response received; battery gauge restored.";
+    }
+  }
+}
+function tick(now) {
+  if (mode === "waiting") {
+    const elapsed = now - waitStart;
+    if (elapsed < 10000) leds.forEach((_, i) => setLed(i, 0, false));
+    else {
+      const on = Math.floor((elapsed - 10000) / 500) % 2 === 0;
+      leds.forEach((_, i) => setLed(i, on ? 1 : 0, true));
+    }
+    status.textContent = elapsed < 10000 ? `Waiting for VESC: ${Math.floor(elapsed / 1000)} s`
+      : "No VESC response for 10 seconds: flashing red.";
+  } else if (mode === "startup" || mode === "shutdown") {
+    paintAnimation(now);
+  } else if (braking) {
+    const elapsed = now - brakeStart;
+    const on = elapsed >= 200 && (!high || (Math.floor((elapsed + 50) / 125) % 2 === 0));
+    leds.forEach((_, i) => {
+      const active = forward ? i >= 5 : i < 5;
+      leds[i].style.background = active && on ? "#ff2525" : "#252b35";
+      leds[i].style.boxShadow = active && on ? "0 0 20px #f44" : "inset 0 0 0 1px #343b48";
+    });
+    status.textContent = `Regen brake ${elapsed < 200 ? `qualifying (${elapsed} ms)` : "active"} · ${forward ? "forward / rear lamp" : "reverse / front lamp"}${high ? " · 4 Hz flash" : ""}`;
+  } else if (mode === "normal") {
+    fillGauge();
+    status.textContent = `Battery gauge · ${battery}%`;
+  } else {
+    leds.forEach((_, i) => setLed(i, 0, false));
+  }
+  requestAnimationFrame(tick);
+}
+document.querySelector("#wait").onclick = () => { mode = "waiting"; waitStart = performance.now(); braking = false; };
+document.querySelector("#start").onclick = () => { mode = "startup"; animationStart = performance.now(); braking = false; };
+document.querySelector("#shutdown").onclick = () => { mode = "shutdown"; animationStart = performance.now(); braking = false; };
+document.querySelector("#brake").onclick = () => { braking = !braking; brakeStart = performance.now(); if (braking) mode = "normal"; };
+document.querySelector("#direction").onclick = e => { forward = !forward; e.currentTarget.textContent = forward ? "Toggle direction (forward)" : "Toggle direction (reverse)"; };
+document.querySelector("#brightness").onclick = e => { high = !high; e.currentTarget.textContent = high ? "Highest brightness: on" : "Toggle highest brightness"; };
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

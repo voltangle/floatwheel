@@ -5,7 +5,8 @@
 
 #define  BOOT_ANIMATION_COUNT  3
 #define  STATUS_BAR_IDLE_MODE_COUNT  2
-#define  STARTUP_ANIMATION_MS  1000
+#define  STARTUP_ANIMATION_MS  714
+#define  STARTUP_ANIMATION_SPEED 1.4f
 #define  SHUTDOWN_ANIMATION_MS 920
 #define  EXTERNAL_SHUTDOWN_RECOVERY_MS 5000
 
@@ -16,6 +17,9 @@ enum {
 };
 
 static uint8_t power_animation = POWER_ANIMATION_NONE;
+#ifdef ADV2
+volatile uint16_t vesc_silence_ms;
+#endif
 static uint8_t saved_ws2812_display_flag;
 static uint8_t saved_ws2812_flag;
 static uint8_t saved_power_display_flag;
@@ -55,6 +59,8 @@ static void WS2812_Power_Animation(uint8_t reverse)
 	if (reverse) {
 		t = t <= 580.0f ? 1000.0f - t :
 			(duration - t) * (420.0f / 340.0f);
+	} else {
+		t *= STARTUP_ANIMATION_SPEED;
 	}
 
 	head = animation_sweep(t);
@@ -96,6 +102,9 @@ void Power_Shutdown_Request(void)
 	Vesc_Data_Ready = false;
 
 	Power_Flag = 5;
+	// Polling stops here, so an outstanding request cannot release the
+	// display through the usual receive or timeout paths.
+	WS2812_Inhibit = 0;
 	Power_Time = 0;
 	Idle_Time = 0;
 	power_animation = POWER_ANIMATION_SHUTDOWN;
@@ -175,6 +184,9 @@ void KEY1_Task(void)
 		case 1:         // Click
 			if(Power_Flag != 2)
 			{
+#ifdef ADV2
+				if (Power_Flag != 1) vesc_silence_ms = 0;
+#endif
 				Power_Flag = 1;  // VESC power on
 				lcmConfigReset();
 			}
@@ -257,6 +269,82 @@ static void WS2812_Power_Display(uint8_t brightness)
 		WS2812_Set_Colour(numleds, r, g, b);
 	}
 }
+
+#ifdef ADV2
+typedef struct {
+	uint16_t start, end; /* 0..1000 strip coordinates */
+	uint8_t red, green, blue;
+} WS2812_Morph_Frame;
+
+static WS2812_Morph_Frame morph_current, morph_from, morph_target;
+static uint8_t morph_mode = 255;
+static uint8_t morph_step = 18;
+
+static int32_t morph_mix(int32_t from, int32_t to, uint16_t amount)
+{
+	return from + ((to - from) * amount) / 1000;
+}
+
+static void WS2812_Morph(uint8_t mode)
+{
+	WS2812_Morph_Frame target;
+	uint8_t i;
+	uint16_t eased;
+
+	if (mode == 0) {
+		target.start = 0;
+		target.end = (uint16_t)Power_Display_Flag * 10;
+		target.red = WS2812_Measure;
+		target.green = Power_Display_Flag > 20 ? WS2812_Measure : 0;
+		target.blue = Power_Display_Flag > 40 ? WS2812_Measure : 0;
+	} else {
+		uint8_t blue = WS2812_Measure;
+		if (data.rpm > 250)
+			blue /= 1 + (data.rpm - 250) / 25;
+		target.start = mode == 2 ? 500 : 0;
+		target.end = mode == 1 ? 500 : 1000;
+		target.red = 0;
+		target.green = data.floatPackageSupported ? blue / 2 : 0;
+		target.blue = data.floatPackageSupported ? blue / 2 : blue;
+	}
+
+	if (morph_mode == 255) {
+		morph_mode = mode;
+		morph_current = target;
+	} else if (mode != morph_mode) {
+		morph_mode = mode;
+		morph_from = morph_current;
+		morph_target = target;
+		morph_step = 0;
+	}
+
+	if (morph_step < 18) {
+		uint32_t remain = 18 - ++morph_step;
+		uint32_t power = remain * remain;
+		power *= power * remain;
+		eased = 1000 - (uint16_t)((power * 1000) / 1889568);
+		morph_current.start = morph_mix(morph_from.start, morph_target.start, eased);
+		morph_current.end = morph_mix(morph_from.end, morph_target.end, eased);
+		morph_current.red = morph_mix(morph_from.red, morph_target.red, eased);
+		morph_current.green = morph_mix(morph_from.green, morph_target.green, eased);
+		morph_current.blue = morph_mix(morph_from.blue, morph_target.blue, eased);
+	} else {
+		morph_current = target;
+	}
+
+	for (i = 0; i < NUM_LEDS; i++) {
+		uint16_t left = morph_current.start > i * 100 ?
+			morph_current.start : i * 100;
+		uint16_t right = morph_current.end < (i + 1) * 100 ?
+			morph_current.end : (i + 1) * 100;
+		uint16_t coverage = right > left ? right - left : 0;
+		WS2812_Set_Colour(i,
+			(morph_current.red * coverage + 50) / 100,
+			(morph_current.green * coverage + 50) / 100,
+			(morph_current.blue * coverage + 50) / 100);
+	}
+}
+#endif
 
 /**************************************************
  * @brie   : WS2812_VESC()
@@ -484,12 +572,18 @@ static void WS2812_Handtest(void)
  **************************************************/
 void WS2812_Task(void)
 {
-	uint8_t i;
-	
+#ifdef ADV2
+	uint16_t silence = vesc_silence_ms;
+	if (silence >= VESC_SILENCE_MS && (Power_Flag == 1 || Power_Flag == 2)) {
+		uint16_t phase = silence - VESC_SILENCE_MS;
+		bool on = phase < 167 || (phase >= 333 && phase < 500);
+		data.inpVoltage = 0;
+		WS2812_Set_AllColours(NUM_LEDS - 1, NUM_LEDS, on ? 255 : 0, 0, 0);
+	} else
+#endif
 	if(Power_Flag == 1) {
 		Idle_Time = 0;
-		uint8_t red_on = Power_Time >= 10000 && ((Power_Time / 500) & 1) == 0;
-		WS2812_Set_AllColours(1, NUM_LEDS, red_on ? 255 : 0, 0, 0);
+		WS2812_Set_AllColours(1, NUM_LEDS, 0, 0, 0);
 	}
 	else if (power_animation != POWER_ANIMATION_NONE) {
 		WS2812_Power_Animation(power_animation == POWER_ANIMATION_SHUTDOWN);
@@ -532,9 +626,27 @@ void WS2812_Task(void)
 		else {
 			if (WS2812_Display_Flag == 1) {
 				// Idle state - no footpads pressed
+#ifdef ADV2
+				if (Power_Display_Flag < 10 &&
+				    Idle_Time > IDLE_WARNING_INTERVAL_MS &&
+				    Idle_Time <= IDLE_WARNING_INTERVAL_MS + 40) {
+					WS2812_Set_AllColours(1, 10, 255, 20, 20);
+					morph_step = 18;
+				} else {
+					if (Idle_Time > IDLE_WARNING_INTERVAL_MS)
+						Idle_Time = 0;
+					WS2812_Morph(0);
+				}
+#else
 				WS2812_Idle();	// Idle animation
+#endif
 			} else {
 				Idle_Time = 0;
+#ifdef ADV2
+				if (WS2812_Flag >= 1 && WS2812_Flag <= 3)
+					WS2812_Morph(WS2812_Flag);
+				else
+#endif
 				WS2812_VESC();
 			}
 		}
@@ -1059,11 +1171,24 @@ void Usart_Task(void)
 		return;
 	}
 	
+#ifdef ADV2
+	// Also service unsolicited frames during the interval between polls.
+	if (VESC_RX_Flag) usart_step = 1;
+#endif
 	switch(usart_step)
 	{
 		case 0:
-			// Try the custom app command for the first 2 seconds then fall back to generic GET_VALUES
+#ifdef ADV2
+			// Probe standard telemetry immediately, then alternate with Float.
+			// Keep probing Float after startup in case the package loads later.
+			if (vesc_silence_ms >= VESC_SILENCE_MS)
+				data.floatPackageSupported = false;
+			if (!data.floatPackageSupported && !(commandIndex & 1)) {
+				commandIndex++;
+#else
+			// Fall back to standard telemetry after the custom-only window.
 			if ((data.floatPackageSupported == false) && (Power_Time > VESC_BOOT_TIME * 2)) {
+#endif
 				Get_Vesc_Pack_Data(COMM_GET_VALUES);
 			} else {
 				uint8_t command = COMM_CUSTOM_APP_DATA;
@@ -1101,12 +1226,17 @@ void Usart_Task(void)
 				result = Protocol_Parse(VESC_RX_Buff);
 				
 				Vesc_Data_Ready = (result == 0);
+#ifdef ADV2
+				if (result == 0) vesc_silence_ms = 0;
+				if (Power_Flag == 1 && result == 0) {
+#else
 				if (Power_Flag == 1 && result == 0 &&
 					(VESC_RX_Buff[2] == COMM_GET_VALUES ||
 					 (VESC_RX_Buff[2] == COMM_CUSTOM_APP_DATA &&
 					  VESC_RX_Buff[1] >= 12 &&
 					  VESC_RX_Buff[3] == FLOAT_COMMAND_ID &&
 					  VESC_RX_Buff[4] == FLOAT_COMMAND_LCM_POLL))) {
+#endif
 					Power_Flag = 2;
 					Gear_Position = 1;
 					WS2812_Measure = status_brightnesses[0];
@@ -1333,24 +1463,46 @@ void VESC_State_Task(void)
  **************************************************/
 void Charge_Detect_Task(void)
 {
+	static uint8_t low_candidate;
+	static uint8_t low_stable;
+	static uint16_t candidate_since;
+	uint16_t now = Charger_Detection_1ms;
+
     // NOTE from surfdado:
     // Somehow Charge_Voltage will be below 3.0V when charging starts
     // I guess ADC3 is just a signal from the BMS?
-    if(Charge_Voltage >= CHARGING_VOLTAGE)
-    {
-        Charge_Flag = 0;
-    }
-    else if(data.inpVoltage >= FULL_VOLTAGE)
-    {
-        if(Charge_Time > 2000)
-        {
-            Charge_Flag = 3;
-        }
-    }
-    else
-    {
-        Charge_Flag = 2;
-        Charge_Time = 0;
-    }
+	/* Debounce the BMS charge signal and add 100 mV of release hysteresis.
+	 * One noisy ADC sample must not switch the whole strip into pulse mode.
+	 */
+	if (Charge_Voltage < CHARGING_VOLTAGE) {
+		if (!low_candidate) {
+			low_candidate = 1;
+			candidate_since = now;
+		}
+	} else if (Charge_Voltage > CHARGING_VOLTAGE + 0.1f) {
+		if (low_candidate) {
+			low_candidate = 0;
+			candidate_since = now;
+		}
+	}
+
+	if (low_candidate != low_stable &&
+	    (uint16_t)(now - candidate_since) >= 200)
+		low_stable = low_candidate;
+
+	if (!low_stable) {
+		Charge_Flag = 0;
+		return;
+	}
+
+	if (data.inpVoltage >= FULL_VOLTAGE) {
+		if (Charge_Time > 2000)
+			Charge_Flag = 3;
+		else
+			Charge_Flag = 2;
+	} else {
+		Charge_Flag = 2;
+		Charge_Time = 0;
+	}
 }
 #endif

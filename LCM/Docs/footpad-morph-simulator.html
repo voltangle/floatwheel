@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LCM battery ↔ footpad transition simulator</title>
+<style>
+  :root { color-scheme: dark; font: 16px system-ui, sans-serif; background: #0c1017; color: #eef3fb; }
+  * { box-sizing: border-box; }
+  body { max-width: 920px; margin: 34px auto; padding: 0 18px 48px; }
+  h1 { margin: 0 0 8px; font-size: clamp(1.3rem, 3vw, 1.8rem); }
+  p, .muted { color: #a7b3c4; }
+  .card { border: 1px solid #293447; background: #121a25; border-radius: 14px; padding: 18px; margin: 16px 0; }
+  .bar { display: flex; gap: 9px; padding: 18px 12px; border-radius: 12px; background: #080b10; }
+  .led { flex: 1; min-width: 0; height: clamp(35px, 8vw, 70px); border-radius: 9px; background: #1b2532; box-shadow: inset 0 0 0 1px #334154; transition: none; filter: brightness(4); }
+  .labels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 11px; color: #9eacbf; font-size: .85rem; }
+  .labels span:last-child { text-align: right; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+  label { display: flex; align-items: center; gap: 9px; }
+  input[type=range] { width: min(250px, 48vw); accent-color: #69b7ff; }
+  button { border: 1px solid #40516a; border-radius: 8px; padding: 9px 13px; background: #202c3b; color: inherit; cursor: pointer; }
+  button:hover, button:focus-visible { background: #2e4056; }
+  select { border: 1px solid #40516a; border-radius: 7px; padding: 8px; background: #202c3b; color: inherit; }
+  .key { display: inline-block; border: 1px solid #52647a; background: #1c2734; border-radius: 5px; padding: 2px 7px; color: #e8f4ff; font-weight: 650; }
+  .status { min-height: 1.6em; color: #d3deec; margin-top: 13px; }
+  .readout { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; color: #9fb0c5; overflow-wrap: anywhere; }
+  code { color: #c5e0ff; }
+  ol { padding-left: 23px; color: #c1ccda; line-height: 1.55; }
+  @media (max-width: 520px) { body { margin-top: 22px; } .card { padding: 14px; } .bar { gap: 5px; } }
+</style>
+</head>
+<body>
+<h1>Battery ↔ footpad morph</h1>
+<p>Ten LEDs, simulated at the firmware’s 20 ms update cadence. Hold a key to engage a footpad zone.</p>
+
+<section class="card" aria-label="LED strip simulator">
+  <div class="bar" id="bar"></div>
+  <div class="labels"><span>Front footpad · LEDs 1–5</span><span>Rear footpad · LEDs 6–10</span></div>
+  <div class="status" id="status" aria-live="polite"></div>
+  <div class="readout" id="readout"></div>
+</section>
+
+<section class="card">
+  <div class="row">
+    <label>Battery <input id="battery" type="range" min="0" max="100" value="52"> <strong id="batteryValue">52%</strong></label>
+    <label><input id="floatPackage" type="checkbox"> Float package (teal footpad LEDs)</label>
+    <label>Easing
+      <select id="easing">
+        <option value="boot">Boot quintic ease-out</option>
+        <option value="linear">Linear</option>
+        <option value="smooth">Smoothstep</option>
+        <option value="cubic">Cubic ease-out</option>
+        <option value="inout5">Quintic ease-in-out</option>
+      </select>
+    </label>
+    <label>Duration
+      <select id="duration">
+        <option value="120">120 ms</option>
+        <option value="240">240 ms</option>
+        <option value="360" selected>360 ms</option>
+        <option value="480">480 ms</option>
+        <option value="600">600 ms</option>
+        <option value="1000">1000 ms</option>
+      </select>
+    </label>
+    <button id="reset">Release both pads</button>
+  </div>
+  <p>Keyboard: hold <span class="key">A</span> / <span class="key">←</span> for front and <span class="key">L</span> / <span class="key">→</span> for rear. Hold both for both zones. Release to morph back to battery.</p>
+</section>
+
+<section class="card">
+  <strong>Transition algorithm (spatial morph, not a cross-fade)</strong>
+  <ol>
+    <li>Represent the illuminated area as one interval along the strip: battery = <code>[0, battery%]</code>; front = <code>[0, 0.5]</code>; rear = <code>[0.5, 1]</code>; both = <code>[0, 1]</code>.</li>
+    <li>Ease both interval boundaries using the selected curve and duration (updated on the firmware’s 20 ms ticks). The default is the boot sweep’s quintic ease-out, <code>1−(1−u)^5</code>. LED output is the interval’s overlap with each LED, so the lit edge visibly travels, contracts, or expands.</li>
+    <li>Morph the interval’s color with the same eased progress. The area moves as one shape while changing color; this is not a dissolve between two fixed LED patterns.</li>
+    <li>If state changes mid-morph, use the currently displayed interval and color as the new start, then retarget to the latest pad combination. Example: battery → front → both remains spatially continuous.</li>
+  </ol>
+  <p class="muted">The simulator uses the default firmware brightness (20/255), 10-LED zone mapping, and 8-bit RGB output. The browser glow is visually boosted 4× so those low PWM values remain visible; the RGB readout is unboosted. Interval boundaries are sub-LED positions; output is quantized to each LED’s 8-bit fill.</p>
+</section>
+
+<script>
+(() => {
+  "use strict";
+  const FRAME_MS = 20;
+  const STATUS_BRIGHTNESS = 20;
+  const bar = document.querySelector("#bar");
+  const leds = Array.from({length: 10}, () => {
+    const node = document.createElement("div");
+    node.className = "led";
+    bar.append(node);
+    return node;
+  });
+  const state = {
+    battery: 52, front: false, rear: false,
+    current: null, from: null, target: null,
+    morphTick: 18, targetName: "battery", lastFrame: 0
+  };
+  const down = new Set();
+  const clamp = n => Math.max(0, Math.min(1, n));
+  const clone = shape => ({start: shape.start, end: shape.end, color: shape.color.slice()});
+  const equal = (a, b) =>
+    Math.abs(a.start - b.start) < 1e-8 &&
+    Math.abs(a.end - b.end) < 1e-8 &&
+    a.color.every((v, i) => v === b.color[i]);
+  const morphTicks = () => Math.max(1,
+    Math.round(Number(document.querySelector("#duration").value) / FRAME_MS));
+  function ease(t) {
+    switch (document.querySelector("#easing").value) {
+      case "linear": return t;
+      case "smooth": return t * t * (3 - 2 * t);
+      case "cubic": return 1 - Math.pow(1 - t, 3);
+      case "inout5": return t < 0.5
+        ? 16 * Math.pow(t, 5)
+        : 1 - Math.pow(-2 * t + 2, 5) / 2;
+      default: return 1 - Math.pow(1 - t, 5);
+    }
+  }
+
+  function batteryColor(percent) {
+    return [STATUS_BRIGHTNESS, percent > 20 ? STATUS_BRIGHTNESS : 0,
+      percent > 40 ? STATUS_BRIGHTNESS : 0];
+  }
+  function requestedShape() {
+    if (!state.front && !state.rear) return {
+      name: "battery",
+      shape: {start: 0, end: state.battery / 100, color: batteryColor(state.battery)}
+    };
+    const color = document.querySelector("#floatPackage").checked
+      ? [0, STATUS_BRIGHTNESS / 2, STATUS_BRIGHTNESS / 2]
+      : [0, 0, STATUS_BRIGHTNESS];
+    return {
+      name: state.front && state.rear ? "both footpads" :
+        state.front ? "front footpad" : "rear footpad",
+      shape: {
+        start: state.front ? 0 : 0.5,
+        end: state.rear ? 1 : 0.5,
+        color
+      }
+    };
+  }
+  function shapePixels(shape) {
+    return Array.from({length: 10}, (_, i) => {
+      const cellStart = i / 10;
+      const cellEnd = (i + 1) / 10;
+      const coverage = clamp((Math.min(shape.end, cellEnd) -
+        Math.max(shape.start, cellStart)) * 10);
+      return shape.color.map(channel => Math.round(channel * coverage));
+    });
+  }
+  function updateTarget() {
+    const next = requestedShape();
+    if (next.name === state.targetName && equal(next.shape, state.target)) return;
+    state.from = clone(state.current);
+    state.target = next.shape;
+    state.targetName = next.name;
+    state.morphTick = 0;
+  }
+  function paint() {
+    shapePixels(state.current).forEach((rgb, i) => {
+      const [r, g, b] = rgb;
+      leds[i].style.background = `rgb(${r} ${g} ${b})`;
+      const peak = Math.max(r, g, b);
+      leds[i].style.boxShadow = peak
+        ? `0 0 ${Math.round(3 + 15 * peak / 255)}px rgba(${r},${g},${b},.48), inset 0 0 0 1px rgba(255,255,255,.12)`
+        : "inset 0 0 0 1px #334154";
+    });
+    document.querySelector("#status").textContent =
+      `Target: ${state.targetName} · ${state.front ? "front engaged" : "front open"} · ${state.rear ? "rear engaged" : "rear open"} · ${document.querySelector("#duration").value} ms · ${document.querySelector("#easing").selectedOptions[0].text}`;
+    document.querySelector("#readout").textContent = shapePixels(state.current)
+      .map((p, i) => `${i + 1}:${p.join(",")}`).join("  ");
+  }
+  function frame(now) {
+    if (now - state.lastFrame >= FRAME_MS) {
+      state.lastFrame = now - ((now - state.lastFrame) % FRAME_MS);
+      updateTarget();
+      if (state.morphTick < morphTicks()) {
+        state.morphTick++;
+        const x = state.morphTick / morphTicks();
+        const eased = ease(x);
+        state.current = {
+          start: state.from.start + (state.target.start - state.from.start) * eased,
+          end: state.from.end + (state.target.end - state.from.end) * eased,
+          color: state.from.color.map((channel, c) =>
+            Math.round(channel + (state.target.color[c] - channel) * eased))
+        };
+      } else {
+        state.current = clone(state.target);
+      }
+      paint();
+    }
+    requestAnimationFrame(frame);
+  }
+  function setKeys() {
+    state.front = down.has("a") || down.has("arrowleft");
+    state.rear = down.has("l") || down.has("arrowright");
+  }
+  window.addEventListener("keydown", event => {
+    const key = event.key.toLowerCase();
+    if (["a", "l", "arrowleft", "arrowright"].includes(key)) {
+      event.preventDefault();
+      down.add(key);
+      setKeys();
+    }
+  });
+  window.addEventListener("keyup", event => {
+    down.delete(event.key.toLowerCase());
+    setKeys();
+  });
+  window.addEventListener("blur", () => { down.clear(); setKeys(); });
+  document.querySelector("#battery").addEventListener("input", event => {
+    state.battery = Number(event.target.value);
+    document.querySelector("#batteryValue").textContent = `${state.battery}%`;
+  });
+  document.querySelector("#floatPackage").addEventListener("change", updateTarget);
+  function restartFromCurrent() {
+    state.from = clone(state.current);
+    state.morphTick = 0;
+  }
+  document.querySelector("#easing").addEventListener("change", restartFromCurrent);
+  document.querySelector("#duration").addEventListener("change", restartFromCurrent);
+  document.querySelector("#reset").addEventListener("click", () => { down.clear(); setKeys(); });
+  state.current = {
+    start: 0, end: state.battery / 100, color: batteryColor(state.battery)
+  };
+  state.target = clone(state.current);
+  paint();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -29,6 +29,11 @@
 #define   NUM_LEDS 					10
 #define   DEFAULT_IDLE_MODE			0
 
+#ifdef ADV2
+#define VESC_SILENCE_MS 10000
+extern volatile uint16_t vesc_silence_ms;
+#endif
+
 void LED_Task(void);
 void KEY1_Task(void);
 void Power_Shutdown_Request(void);

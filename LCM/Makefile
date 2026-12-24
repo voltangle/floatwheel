@@ -56,11 +56,13 @@ DEFINES := $(COMMON_DEFINES) $(TARGET_DEFINES)
 INCLUDES := Code/App Code/Drive Code/User $(PERIPH)/inc $(CMSIS_CORE) $(CMSIS_DEVICE)/Include
 CPPFLAGS += $(foreach d,$(DEFINES),-D$(d)) $(foreach i,$(INCLUDES),-I$(i))
 CFLAGS ?= -std=c99 -Oz -g -Wall -Wextra
+# WS2812 pulse timing is isolated in a fixed assembly routine in RAM.
+LTO ?= -flto
 CFLAGS += -mcpu=cortex-m0 -mthumb -mfloat-abi=soft -ffunction-sections \
-	-fdata-sections -fno-common -funsigned-char -fshort-enums -flto
+	-fdata-sections -fno-common -funsigned-char -fshort-enums $(LTO)
 LDFLAGS += -mcpu=cortex-m0 -mthumb -mfloat-abi=soft -nostartfiles \
 	--specs=nano.specs \
-	-flto -Wl,--gc-sections -Wl,-Map,$(BUILD_DIR)/$(OUTPUT).map \
+	$(LTO) -Wl,--gc-sections -Wl,-Map,$(BUILD_DIR)/$(OUTPUT).map \
 	-TProject/GCC/hk32f030mf4p6.ld
 LDLIBS += -lm -lc -lnosys
 

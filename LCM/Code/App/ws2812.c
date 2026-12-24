@@ -16,6 +16,10 @@ void WS2812_Init(void)
 	
 	//SPI_Config();
 	IO_WS2812_Init();
+#if defined(ADV2) && defined(__GNUC__) && !defined(__ARMCC_VERSION)
+	GPIOD->BRR = GPIO_Pin_4;
+	for (volatile unsigned n = 0; n < 3200; ++n) {}
+#endif
 	
 	while(i < (WS2812_N*24))
 	{
@@ -132,6 +136,48 @@ void delay(uint16_t i)
 	while(i--) __ASM volatile("");
 }
 
+#if defined(ADV2) && defined(__GNUC__) && !defined(__ARMCC_VERSION)
+/* The GCC startup copies .ramfunc with .data. At 32 MHz, assuming
+ * two-cycle GPIO stores, zero/one high pulses are about 9/21 cycles;
+ * the bit cell remains about 39 cycles. BRR ignores writes of zero.
+ * Both symbols take the same path, including the loop branch. */
+__attribute__((section(".ramfunc.ws2812"), noinline, noclone))
+static void send_frame(const uint8_t *src, unsigned count)
+{
+	uint32_t early_reset;
+	/* Bit 4 distinguishes the existing E0 and FF buffer symbols. */
+	_Static_assert(!(WS2812_0 & GPIO_Pin_4) && (WS2812_1 & GPIO_Pin_4),
+		"WS2812 symbol encoding changed");
+	__asm volatile (
+		".syntax unified\n"
+		"1: ldrb %[early], [%[src]]\n"
+		"mvns %[early], %[early]\n"
+		"ands %[early], %[pin]\n"
+		"str %[pin], [%[set]]\n"
+		".rept 7\n nop\n .endr\n"
+		"str %[early], [%[reset]]\n"
+		".rept 10\n nop\n .endr\n"
+		"str %[pin], [%[reset]]\n"
+		".rept 8\n nop\n .endr\n"
+		"adds %[src], #1\n"
+		"subs %[count], #1\n"
+		"bne 1b\n"
+		".syntax divided\n"
+		: [src] "+&l"(src), [count] "+&l"(count), [early] "=&l"(early_reset)
+		: [pin] "l"(GPIO_Pin_4), [set] "l"(&GPIOD->BSRR), [reset] "l"(&GPIOD->BRR)
+		: "cc", "memory");
+}
+
+void WS2812_Refresh(void)
+{
+	uint32_t mask = __get_PRIMASK();
+	__disable_irq();
+	send_frame((const uint8_t *)&WS2812_Buff, sizeof WS2812_Buff);
+	__set_PRIMASK(mask);
+	/* PD4 stays low between refreshes (normally 20 ms). */
+	delay(600);
+}
+#else
 void WS2812_Refresh(void)
 {
 	uint16_t i = 0;
@@ -167,3 +213,4 @@ void WS2812_Refresh(void)
 	__set_PRIMASK(0);//�����ж�
 	//GPIOD->BSRR = GPIO_Pin_4;
 }
+#endif

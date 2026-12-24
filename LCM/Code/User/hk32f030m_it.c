@@ -137,6 +137,9 @@ void TIM6_IRQHandler(void)
 		TIM_ClearITPendingBit(TIM6, TIM_IT_Update);
 #ifdef ADV2
 		LED_Counter++;
+		// Two pulses ending at 500 ms, then 2 seconds dark.
+		if (++vesc_silence_ms >= VESC_SILENCE_MS + 2500)
+			vesc_silence_ms = VESC_SILENCE_MS;
 #endif
 		WS2812_Counter++;
 #ifdef USE_BUZZER
@@ -189,8 +192,14 @@ void USART1_IRQHandler(void)
 	}
 	if((USART1->ISR & USART_ISR_IDLE) != 0) //Idle interruption
 	{
-		count = 0; //After one frame of data is received, the count is cleared to zero
-		VESC_RX_Flag = 1; //Set flag position 1
+#ifdef ADV2
+		// Ignore empty IDLE events and truncated frames, even if stale
+		// buffer bytes would complete a previously valid packet.
+		if (count >= 6 && count == VESC_RX_Buff[1] + 5 &&
+		    VESC_RX_Buff[count - 1] == 3)
+#endif
+			VESC_RX_Flag = 1;
+		count = 0;
 		USART_ClearFlag(USART1,USART_ISR_IDLE);
 		USART_ReceiveData(USART1);
 	}

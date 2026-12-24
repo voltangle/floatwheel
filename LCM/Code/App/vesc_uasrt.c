@@ -314,6 +314,8 @@ uint8_t Protocol_Parse(uint8_t * message)
 	{
 		case COMM_GET_VALUES: 
 
+			// The input voltage ends at payload byte 28 (zero-based).
+			if (len < 29) return 1;
 			ind += 8;
 			data.avgInputCurrent 	= buffer_get_float32(pdata, 100.0f, &ind); // negative input current implies braking
 			Brake_Flag = data.avgInputCurrent <= -20.0f;
@@ -386,10 +388,22 @@ uint8_t Protocol_Parse(uint8_t * message)
 			Brake_Flag = data.avgInputCurrent <= -20.0f;
 
 			float v = buffer_get_float16(pdata, 10.0f, &ind);
-			if (data.inpVoltage < BATTERY_STRING * 2.5f)
-				data.inpVoltage = v;
-			else
-				data.inpVoltage = data.inpVoltage * 0.9f + 0.1f * v;
+#ifdef ADV2
+			if (v >= BATTERY_STRING * 2.5f) {
+				if (Power_Time < 1000 ||
+				    data.inpVoltage < BATTERY_STRING * 2.5f)
+					data.inpVoltage = v;
+				else
+					data.inpVoltage += (v - data.inpVoltage) * 0.1f;
+			}
+#else
+			if (v >= BATTERY_STRING * 2.5f) {
+				if (data.inpVoltage < BATTERY_STRING * 2.5f)
+					data.inpVoltage = v;
+				else
+					data.inpVoltage = data.inpVoltage * 0.9f + 0.1f * v;
+			}
+#endif
 
 			if ((len >= ind + 3)) {
 				// Float package is 0-100 range. Adjust as needed
