@@ -1,4 +1,3 @@
-#include "mem.h"
 #include "flash.h"
 #include "buffer.h"
 #include "crc.h"
@@ -7,11 +6,7 @@
 #include <math.h>
 
 // place storage in retained SRAM2 region
-#ifdef __GNUC__
 uint32_t bootloader_trigger __attribute__((section(".bootloader_trigger")));
-#else
-uint32_t bootloader_trigger __attribute__((__AT__ZERO_INIT(0x20007FFC)));
-#endif
 
 void Flash_Init(void)
 {

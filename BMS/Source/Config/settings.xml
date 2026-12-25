@@ -1652,6 +1652,110 @@ p, li { white-space: pre-wrap; }
             <suffix></suffix>
             <vTx>9</vTx>
         </cell_voltage_sag_comp_23>
+        <battery_capacity_ah>
+            <longName>Nominal Battery Capacity</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>Rated pack capacity used for coulomb-counted SOC and equivalent full cycle calculations.</description>
+            <cDefine>CONF_BATTERY_CAPACITY_AH</cDefine>
+            <editorDecimalsDouble>1</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>200</maxDouble>
+            <minDouble>0.1</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>0.1</stepDouble>
+            <valDouble>10</valDouble>
+            <vTxDoubleScale>1</vTxDoubleScale>
+            <suffix> Ah</suffix>
+            <vTx>9</vTx>
+        </battery_capacity_ah>
+        <soc_full_cell_voltage>
+            <longName>SOC Full Cell Voltage</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>Each cell must be at or above this voltage, with charge current tapered, to qualify for full-SOC correction.</description>
+            <cDefine>CONF_SOC_FULL_CELL_VOLTAGE</cDefine>
+            <editorDecimalsDouble>3</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>4.25</maxDouble>
+            <minDouble>3.5</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>0.01</stepDouble>
+            <valDouble>4.18</valDouble>
+            <vTxDoubleScale>1</vTxDoubleScale>
+            <suffix> V/cell</suffix>
+            <vTx>9</vTx>
+        </soc_full_cell_voltage>
+        <soc_full_current>
+            <longName>SOC Full Charge Current</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>Maximum measured pack charging current for recognizing charge-current taper.</description>
+            <cDefine>CONF_SOC_FULL_CURRENT</cDefine>
+            <editorDecimalsDouble>2</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>20</maxDouble>
+            <minDouble>0</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>0.05</stepDouble>
+            <valDouble>0.5</valDouble>
+            <vTxDoubleScale>1</vTxDoubleScale>
+            <suffix> A</suffix>
+            <vTx>9</vTx>
+        </soc_full_current>
+        <soc_full_hold_time_s>
+            <longName>SOC Full Detection Hold Time</longName>
+            <type>2</type>
+            <transmittable>1</transmittable>
+            <description>Required duration for all cells above the voltage threshold and charge current below the taper threshold.</description>
+            <cDefine>CONF_SOC_FULL_HOLD_TIME_S</cDefine>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxInt>1800</maxInt>
+            <minInt>1</minInt>
+            <showDisplay>0</showDisplay>
+            <stepInt>1</stepInt>
+            <valInt>300</valInt>
+            <suffix> s</suffix>
+            <vTx>4</vTx>
+        </soc_full_hold_time_s>
+        <soc_idle_current_threshold_a>
+            <longName>SOC Idle Current Threshold</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>Maximum absolute pack current for considering the battery idle. SOC voltage correction is only eligible while the charger is disconnected.</description>
+            <cDefine>CONF_SOC_IDLE_CURRENT_THRESHOLD_A</cDefine>
+            <editorDecimalsDouble>2</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>20</maxDouble>
+            <minDouble>0</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>0.05</stepDouble>
+            <valDouble>0.5</valDouble>
+            <vTxDoubleScale>1</vTxDoubleScale>
+            <suffix> A</suffix>
+            <vTx>9</vTx>
+        </soc_idle_current_threshold_a>
+        <soc_idle_hold_time_s>
+            <longName>SOC Idle Hold Time</longName>
+            <type>2</type>
+            <transmittable>1</transmittable>
+            <description>Required uninterrupted time below the idle-current threshold before resting-voltage SOC correction may be applied.</description>
+            <cDefine>CONF_SOC_IDLE_HOLD_TIME_S</cDefine>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxInt>3600</maxInt>
+            <minInt>1</minInt>
+            <showDisplay>0</showDisplay>
+            <stepInt>1</stepInt>
+            <valInt>900</valInt>
+            <suffix> s</suffix>
+            <vTx>4</vTx>
+        </soc_idle_hold_time_s>
     </Params>
     <SerOrder>
         <ser>controller_id</ser>
@@ -1725,6 +1829,12 @@ p, li { white-space: pre-wrap; }
         <ser>cell_voltage_sag_comp_21</ser>
         <ser>cell_voltage_sag_comp_22</ser>
         <ser>cell_voltage_sag_comp_23</ser>
+        <ser>battery_capacity_ah</ser>
+        <ser>soc_full_cell_voltage</ser>
+        <ser>soc_full_current</ser>
+        <ser>soc_full_hold_time_s</ser>
+        <ser>soc_idle_current_threshold_a</ser>
+        <ser>soc_idle_hold_time_s</ser>
     </SerOrder>
     <Grouping>
         <group>
@@ -1737,6 +1847,7 @@ p, li { white-space: pre-wrap; }
                     <param>can_status_rate_hz</param>
                     <param>::sep::Battery</param>
                     <param>cell_num</param>
+                    <param>battery_capacity_ah</param>
                 </subgroupParams>
             </subgroup>
             <subgroup>
@@ -1800,6 +1911,12 @@ p, li { white-space: pre-wrap; }
                     <param>vc_soc_curve_20</param>
                     <param>vc_soc_curve_10</param>
                     <param>vc_soc_curve_0</param>
+                    <param>::sep::Coulomb-Counted SOC</param>
+                    <param>soc_full_cell_voltage</param>
+                    <param>soc_full_current</param>
+                    <param>soc_full_hold_time_s</param>
+                    <param>soc_idle_current_threshold_a</param>
+                    <param>soc_idle_hold_time_s</param>
                     <param>::sep::Cell Voltage Measurement</param>
                     <param>cell_voltage_cali_p1</param>
                     <param>cell_voltage_cali_p2</param>

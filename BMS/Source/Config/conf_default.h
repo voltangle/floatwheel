@@ -23,6 +23,36 @@
 #define CONF_CELL_NUM 20
 #endif
 
+// Nominal Battery Capacity
+#ifndef CONF_BATTERY_CAPACITY_AH
+#define CONF_BATTERY_CAPACITY_AH 10.0
+#endif
+
+// SOC Full Cell Voltage
+#ifndef CONF_SOC_FULL_CELL_VOLTAGE
+#define CONF_SOC_FULL_CELL_VOLTAGE 4.18
+#endif
+
+// SOC Full Charge Current
+#ifndef CONF_SOC_FULL_CURRENT
+#define CONF_SOC_FULL_CURRENT 0.5
+#endif
+
+// SOC Full Detection Hold Time
+#ifndef CONF_SOC_FULL_HOLD_TIME_S
+#define CONF_SOC_FULL_HOLD_TIME_S 300
+#endif
+
+// SOC Idle Current Threshold
+#ifndef CONF_SOC_IDLE_CURRENT_THRESHOLD_A
+#define CONF_SOC_IDLE_CURRENT_THRESHOLD_A 0.5
+#endif
+
+// SOC Idle Hold Time
+#ifndef CONF_SOC_IDLE_HOLD_TIME_S
+#define CONF_SOC_IDLE_HOLD_TIME_S 900
+#endif
+
 // Balancing Mode
 #ifndef CONF_BALANCE_MODE
 #define CONF_BALANCE_MODE 2

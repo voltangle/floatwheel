@@ -8,7 +8,10 @@
 #include <stdbool.h>
 
 // Constants
-#define MAIN_CONFIG_T_SIGNATURE		2648653715
+#define MAIN_CONFIG_T_SIGNATURE_LEGACY	2648653715
+#define MAIN_CONFIG_T_SIGNATURE_PREV	2648653716
+#define MAIN_CONFIG_T_SIGNATURE_PREV2	2648653717
+#define MAIN_CONFIG_T_SIGNATURE		1904939936
 
 // Functions
 int32_t confparser_serialize_main_config_t(uint8_t *buffer, const main_config_t *conf);

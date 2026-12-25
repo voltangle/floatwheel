@@ -6,7 +6,7 @@ MEMORY
     RAM   (rwx) : ORIGIN = 0x20000000, LENGTH = 0x00008000
 }
 
-/* Match the Keil scatter file's 16 KiB RW region; fixed objects live above it. */
+/* Reserve 16 KiB for RW data; fixed objects live above it. */
 _estack = 0x20004000;
 
 SECTIONS

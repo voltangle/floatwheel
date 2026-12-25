@@ -1059,6 +1059,12 @@ typedef struct {
 	float cell_voltage_sag_comp_21;
 	float cell_voltage_sag_comp_22;
 	float cell_voltage_sag_comp_23;
+	float battery_capacity_ah;
+	float soc_full_cell_voltage;
+	float soc_full_current;
+	uint16_t soc_full_hold_time_s;
+	float soc_idle_current_threshold_a;
+	uint16_t soc_idle_hold_time_s;
 } main_config_t;
 
 typedef struct {

@@ -1,20 +1,11 @@
-#include "mem.h"
 #include "conf_general.h"
 #include "confparser.h"
 #include "flash.h"
 
 // place storage in retained SRAM2 region
-#ifdef __GNUC__
 storage_data storage __attribute__((section(".storage")));
-#else
-storage_data storage __attribute__((__AT__ZERO_INIT(0x20006000)));
-#endif
 
-#ifdef __GNUC__
 const char hw_identifier[] __attribute__((section(".hw_identifier"), used)) = HW_IDENTIFIER;
-#else
-const char hw_identifier[] __attribute__((__AT(HW_IDENTIFIER_ADDRESS))) = HW_IDENTIFIER;
-#endif
 
 void Config_Init()
 {
@@ -43,7 +34,30 @@ void Config_Init()
 		storage.conf_flash_write_cnt_init_flag = VAR_INIT_CODE;
 	}
 
-	if (storage.config_init_flag != MAIN_CONFIG_T_SIGNATURE) {
+	if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV2)
+	{
+		// Previous development schema had the same fields but an incorrect signature.
+		storage.config_init_flag = MAIN_CONFIG_T_SIGNATURE;
+	}
+	else if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV)
+	{
+		// Preserve existing configuration and initialize only newly added fields.
+		storage.config.soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
+		storage.config.soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
+		storage.config_init_flag = MAIN_CONFIG_T_SIGNATURE;
+	}
+	else if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_LEGACY)
+	{
+		// Preserve existing configuration and initialize only newly added fields.
+		storage.config.battery_capacity_ah = CONF_BATTERY_CAPACITY_AH;
+		storage.config.soc_full_cell_voltage = CONF_SOC_FULL_CELL_VOLTAGE;
+		storage.config.soc_full_current = CONF_SOC_FULL_CURRENT;
+		storage.config.soc_full_hold_time_s = CONF_SOC_FULL_HOLD_TIME_S;
+		storage.config.soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
+		storage.config.soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
+		storage.config_init_flag = MAIN_CONFIG_T_SIGNATURE;
+	}
+	else if (storage.config_init_flag != MAIN_CONFIG_T_SIGNATURE) {
 		confparser_set_defaults_main_config_t((main_config_t*)(&storage.config));
 		storage.config_init_flag = MAIN_CONFIG_T_SIGNATURE;
 		storage.config.controller_id = storage.controller_id;

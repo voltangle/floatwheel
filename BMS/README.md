@@ -1,14 +1,15 @@
 # BMS firmware (GCC)
 
-The GCC build produces both the ADV2 application and its bootloader. Install
-GNU Arm Embedded Toolchain and GNU Make, then run from this directory:
+The GCC-only build produces both the ADV2 application and its bootloader.
+Install GNU Arm Embedded Toolchain, GNU Make, and Python 3, then run from this
+directory:
 
 ```sh
 make
 ```
 
 Or run `./build.sh` on macOS/Linux. On Windows, run `build.bat` from a shell
-where `make` and `arm-none-eabi-gcc` are on `PATH`.
+where `make` and the `arm-none-eabi` tools are on `PATH`.
 
 The output files are:
 
@@ -25,3 +26,8 @@ Override optimization/debug flags with `CFLAGS`, e.g.
 The linker scripts preserve the firmware's existing flash layout and fixed
 SRAM objects. The startup and target flags use the Cortex-M4 single-precision
 FPU and the project's short-enum/unsigned-char ABI options.
+
+The ADV2 build compresses `Source/Config/settings.xml` in the qCompress-compatible
+format and embeds it as a read-only ARM object with GNU `objcopy`. The generated
+payload and object are placed under `build/config/`; no generated XML byte array
+is checked into the source tree.

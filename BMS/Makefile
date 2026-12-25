@@ -4,6 +4,7 @@ PREFIX ?= arm-none-eabi-
 CC := $(PREFIX)gcc
 OBJCOPY := $(PREFIX)objcopy
 SIZE := $(PREFIX)size
+PYTHON ?= python3
 
 DEVICE := Library/Nationstech.N32L40x_Library.1.2.2/firmware
 CMSIS := $(DEVICE)/CMSIS
@@ -36,7 +37,7 @@ COMMON_SRC := $(LIB) $(CMSIS)/device/system_n32l40x.c \
 	Source/VESC/buffer.c Source/VESC/crc.c
 APP_SRC := $(COMMON_SRC) Source/User/main.c Source/User/n32l40x_it.c \
 	Source/User/gcc_init.c \
-	Source/Config/confxml.c Source/App/led_app.c Source/App/vesc_can.c \
+	Source/App/led_app.c Source/App/vesc_can.c \
 	Source/App/vesc_can_app.c Source/App/key_app.c Source/App/power_app.c \
 	Source/App/BMS_Protection.c Source/DVC1124/DVC11XX.c \
 	Source/DVC1124/DVC1124_init.c Source/DVC1124/DVC1124_app.c \
@@ -54,6 +55,8 @@ APP_DIR := $(BUILD_DIR)/adv2
 BOOT_DIR := $(BUILD_DIR)/bootloader
 APP_ELF := $(APP_DIR)/bms_adv2.elf
 BOOT_ELF := $(BOOT_DIR)/bms_bootloader.elf
+CONFIG_BIN := $(BUILD_DIR)/config/bms_config.bin
+CONFIG_OBJ := $(BUILD_DIR)/config/bms_config.o
 
 .PHONY: all app bootloader clean
 all: app bootloader
@@ -64,9 +67,18 @@ bootloader: $(BOOT_DIR)/bms_bootloader.bin $(BOOT_DIR)/bms_bootloader.hex
 $(APP_DIR) $(BOOT_DIR):
 	mkdir -p $@
 
-$(APP_ELF): $(APP_SRC) $(HEADERS) $(STARTUP) linker/adv2.ld | $(APP_DIR)
+$(CONFIG_BIN): Source/Config/settings.xml tools/embed_config.py
+	mkdir -p $(dir $@)
+	$(PYTHON) tools/embed_config.py $< $@
+
+$(CONFIG_OBJ): $(CONFIG_BIN)
+	cd $(dir $<) && $(OBJCOPY) -I binary -O elf32-littlearm -B arm \
+		--rename-section .data=.rodata,alloc,load,readonly,data,contents \
+		bms_config.bin bms_config.o
+
+$(APP_ELF): $(APP_SRC) $(HEADERS) $(STARTUP) $(CONFIG_OBJ) linker/adv2.ld | $(APP_DIR)
 	$(CC) $(COMMON_FLAGS) $(CFLAGS) -DADV2 -DS50S \
-		$(APP_SRC) $(STARTUP) $(LDFLAGS) -Tlinker/adv2.ld \
+		$(APP_SRC) $(CONFIG_OBJ) $(STARTUP) $(LDFLAGS) -Tlinker/adv2.ld \
 		-Wl,-Map,$(APP_DIR)/bms_adv2.map -lm -o $@
 	$(SIZE) $@
 

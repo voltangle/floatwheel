@@ -1,4 +1,3 @@
-#include "mem.h"
 #include "BMS_Protection.h"
 #include "DVC11XX.h"
 #include "flag.h"
@@ -10,11 +9,7 @@
 #include "DVC1124_app.h"
 #include "ppm.h"
 
-#ifdef __GNUC__
 logged_faults_data logged_faults __attribute__((section(".logged_faults")));
-#else
-logged_faults_data logged_faults __attribute__((__AT__ZERO_INIT(0x20006400)));
-#endif
 
 void BMS_Logged_Faults_Init(void)
 {

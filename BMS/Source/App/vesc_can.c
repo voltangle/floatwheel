@@ -2,7 +2,6 @@
 #include "datatypes.h"
 #include "buffer.h"
 #include "confparser.h"
-#include "confxml.h"
 #include "flash.h"
 #include "mos.h"
 #include "can.h"
@@ -11,6 +10,9 @@
 #include "DVC1124_app.h"
 #include "BMS_Protection.h"
 #include "coulomb_counter.h"
+
+extern const uint8_t _binary_bms_config_bin_start[];
+extern const uint8_t _binary_bms_config_bin_end[];
 
 CAN_BMS_V_TOT 	BMS_V_TOT = 
 {
@@ -1012,8 +1014,13 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 
 			int32_t len_conf = buffer_get_int32(pdata, &ind);
 			int32_t ofs_conf = buffer_get_int32(pdata, &ind);
+			uint32_t config_xml_size =
+				(uint32_t)((uintptr_t)_binary_bms_config_bin_end -
+					(uintptr_t)_binary_bms_config_bin_start);
 
-			if((len_conf + ofs_conf) > DATA_MAIN_CONFIG_T__SIZE ||
+			if(len_conf < 0 || ofs_conf < 0 ||
+				 (uint32_t)ofs_conf > config_xml_size ||
+				 (uint32_t)len_conf > config_xml_size - (uint32_t)ofs_conf ||
 				 len_conf > (RX_BUFFER_SIZE - 18))
 			{
 				break;
@@ -1022,9 +1029,9 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 			ind = 0;
 			buffer[ind++] = packet_id;
 			buffer[ind++] = conf_ind;
-			buffer_append_int32(buffer, DATA_MAIN_CONFIG_T__SIZE, &ind);
+			buffer_append_int32(buffer, (int32_t)config_xml_size, &ind);
 			buffer_append_int32(buffer, ofs_conf, &ind);
-			memcpy(buffer + ind, data_main_config_t_ + ofs_conf, len_conf);
+			memcpy(buffer + ind, _binary_bms_config_bin_start + ofs_conf, len_conf);
 			ind += len_conf;
 			if(reply_to != 0)
 			{

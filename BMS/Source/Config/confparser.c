@@ -81,6 +81,12 @@ int32_t confparser_serialize_main_config_t(uint8_t *buffer, const main_config_t 
 	buffer_append_float32_auto(buffer, conf->cell_voltage_sag_comp_21, &ind);
 	buffer_append_float32_auto(buffer, conf->cell_voltage_sag_comp_22, &ind);
 	buffer_append_float32_auto(buffer, conf->cell_voltage_sag_comp_23, &ind);
+	buffer_append_float32_auto(buffer, conf->battery_capacity_ah, &ind);
+	buffer_append_float32_auto(buffer, conf->soc_full_cell_voltage, &ind);
+	buffer_append_float32_auto(buffer, conf->soc_full_current, &ind);
+	buffer_append_uint16(buffer, conf->soc_full_hold_time_s, &ind);
+	buffer_append_float32_auto(buffer, conf->soc_idle_current_threshold_a, &ind);
+	buffer_append_uint16(buffer, conf->soc_idle_hold_time_s, &ind);
 
 	return ind;
 }
@@ -89,7 +95,10 @@ bool confparser_deserialize_main_config_t(const uint8_t *buffer, main_config_t *
 	int32_t ind = 0;
 
 	uint32_t signature = buffer_get_uint32(buffer, &ind);
-	if (signature != MAIN_CONFIG_T_SIGNATURE) {
+	if (signature != MAIN_CONFIG_T_SIGNATURE &&
+			signature != MAIN_CONFIG_T_SIGNATURE_PREV &&
+			signature != MAIN_CONFIG_T_SIGNATURE_PREV2 &&
+			signature != MAIN_CONFIG_T_SIGNATURE_LEGACY) {
 		return false;
 	}
 
@@ -164,6 +173,32 @@ bool confparser_deserialize_main_config_t(const uint8_t *buffer, main_config_t *
 	conf->cell_voltage_sag_comp_21 = buffer_get_float32_auto(buffer, &ind);
 	conf->cell_voltage_sag_comp_22 = buffer_get_float32_auto(buffer, &ind);
 	conf->cell_voltage_sag_comp_23 = buffer_get_float32_auto(buffer, &ind);
+	if(signature == MAIN_CONFIG_T_SIGNATURE_LEGACY)
+	{
+		conf->battery_capacity_ah = CONF_BATTERY_CAPACITY_AH;
+		conf->soc_full_cell_voltage = CONF_SOC_FULL_CELL_VOLTAGE;
+		conf->soc_full_current = CONF_SOC_FULL_CURRENT;
+		conf->soc_full_hold_time_s = CONF_SOC_FULL_HOLD_TIME_S;
+		conf->soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
+		conf->soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
+	}
+	else
+	{
+		conf->battery_capacity_ah = buffer_get_float32_auto(buffer, &ind);
+		conf->soc_full_cell_voltage = buffer_get_float32_auto(buffer, &ind);
+		conf->soc_full_current = buffer_get_float32_auto(buffer, &ind);
+		conf->soc_full_hold_time_s = buffer_get_uint16(buffer, &ind);
+		if(signature == MAIN_CONFIG_T_SIGNATURE_PREV)
+		{
+			conf->soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
+			conf->soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
+		}
+		else
+		{
+			conf->soc_idle_current_threshold_a = buffer_get_float32_auto(buffer, &ind);
+			conf->soc_idle_hold_time_s = buffer_get_uint16(buffer, &ind);
+		}
+	}
 
 	return true;
 }
@@ -240,5 +275,11 @@ void confparser_set_defaults_main_config_t(main_config_t *conf) {
 	conf->cell_voltage_sag_comp_21 = CONF_CELL_VOLTAGE_SAG_COMP_21;
 	conf->cell_voltage_sag_comp_22 = CONF_CELL_VOLTAGE_SAG_COMP_22;
 	conf->cell_voltage_sag_comp_23 = CONF_CELL_VOLTAGE_SAG_COMP_23;
+	conf->battery_capacity_ah = CONF_BATTERY_CAPACITY_AH;
+	conf->soc_full_cell_voltage = CONF_SOC_FULL_CELL_VOLTAGE;
+	conf->soc_full_current = CONF_SOC_FULL_CURRENT;
+	conf->soc_full_hold_time_s = CONF_SOC_FULL_HOLD_TIME_S;
+	conf->soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
+	conf->soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
 }
 
