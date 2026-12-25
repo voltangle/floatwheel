@@ -57,7 +57,8 @@ void CAN_Config(void)
     CAN_InitStruct(&CAN_InitStructure);
     /* CAN cell init */
 	CAN_InitStructure.TTCM              = DISABLE;
-    CAN_InitStructure.ABOM              = DISABLE;
+    /* Recover automatically after the controller enters bus-off. */
+    CAN_InitStructure.ABOM              = ENABLE;
     CAN_InitStructure.AWKUM             = DISABLE;
     CAN_InitStructure.NART              = DISABLE;
     CAN_InitStructure.RFLM              = DISABLE;

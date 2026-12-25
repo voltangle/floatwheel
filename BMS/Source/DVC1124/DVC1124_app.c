@@ -1,9 +1,25 @@
 #include "DVC1124_app.h"
 #include "DVC1124.h"
+#include "coulomb_counter.h"
+#include "mos.h"
 
 DVC1124_Type	DVC_1124;
 
 #define CurrentSenseResistance_mR      1            //电流采样电阻值（单位mR)
+
+static bool DVC1124_Current_Zero_Conditions_Are_Safe(void)
+{
+	return (GPIOB->POD & (GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_3)) == 0 &&
+		(GPIOA->POD & (GPIO_PIN_7 | GPIO_PIN_15)) == 0 &&
+		!g_AfeRegs.R4_6.CHGF &&
+		!g_AfeRegs.R4_6.DSGF &&
+		!g_AfeRegs.R4_6.PCHGF &&
+		!g_AfeRegs.R4_6.PDSGF &&
+		newBals == 0 &&
+		(g_AfeRegs.R103_R105.CB[0] |
+		 g_AfeRegs.R103_R105.CB[1] |
+		 g_AfeRegs.R103_R105.CB[2]) == 0;
+}
 /**************************************************
  * @brie  :DVC1124_Voltage()
  * @note  :DVC1124计算电压
@@ -148,8 +164,33 @@ void DVC1124_Task(void)
 		{
 			if(DVC11XX_ReadRegs(AFE_ADDR_R(4), 3))	//读读CC2
 			{
-				DVC_1124.Current_CC2 = DVC11XX_Calc_CurrentWithCC2(CurrentSenseResistance_mR);
-				VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f = -DVC_1124.Current_CC2;
+				float current_raw = DVC11XX_Calc_CurrentWithCC2(CurrentSenseResistance_mR);
+				if(!DVC11XX_Current_Zero_Calibration_Is_Done())
+				{
+					if(DVC1124_Current_Zero_Conditions_Are_Safe())
+					{
+						DVC11XX_Current_Zero_Calibration_Add_Sample(current_raw);
+					}
+					else
+					{
+						DVC11XX_Current_Zero_Calibration_Reset();
+					}
+				}
+
+				if(DVC11XX_Current_Zero_Calibration_Is_Done())
+				{
+					DVC_1124.Current_CC2 = DVC11XX_Apply_Current_Zero_Offset(current_raw);
+					VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f = -DVC_1124.Current_CC2;
+					BMS_Counter_Update(DVC_1124.Current_CC2,
+						VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f,
+						Software_Counter_1ms.System_Time);
+				}
+				else
+				{
+					// Do not expose or integrate uncalibrated current.
+					DVC_1124.Current_CC2 = 0.0f;
+					VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f = 0.0f;
+				}
 			}
 		}
 		

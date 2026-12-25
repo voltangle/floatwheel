@@ -5,9 +5,12 @@
 #include "confxml.h"
 #include "flash.h"
 #include "mos.h"
+#include "can.h"
 #include "n32l40x_can.h"
 #include "DVC1124_init.h"
+#include "DVC1124_app.h"
 #include "BMS_Protection.h"
+#include "coulomb_counter.h"
 
 CAN_BMS_V_TOT 	BMS_V_TOT = 
 {
@@ -126,11 +129,86 @@ const char* BMS_Convert_Fault_To_Name(bms_fault_code fault)
 	}
 }
 
+static const char* BMS_Get_Status_String(void)
+{
+	const BMS_STAT *stat = &VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat;
+
+	if(Flag.Short_Circuit)
+	{
+		return "FAULT: Short-Circuit";
+	}
+	if(Flag.Overvoltage)
+	{
+		return "FAULT: High Voltage";
+	}
+	if(Flag.Undervoltage)
+	{
+		return "FAULT: Low Voltage";
+	}
+	if(Flag.Electric_Discharge_Overcurrent)
+	{
+		return "FAULT: Discharge Overcurrent";
+	}
+	if(Flag.Charging_Overcurrent)
+	{
+		return "FAULT: Charge Overcurrent";
+	}
+	if(Flag.Overtemperature)
+	{
+		return "FAULT: High Temperature";
+	}
+	if(Flag.Lowtemperature)
+	{
+		return "FAULT: Low Temperature";
+	}
+
+	if(stat->bits.Is_Charging && stat->bits.Is_Balancing)
+	{
+		return "Charging + balancing";
+	}
+	if(stat->bits.Is_Charging)
+	{
+		return "Charging";
+	}
+	if(stat->bits.Is_Balancing)
+	{
+		return "Balancing";
+	}
+	if(DVC_1124.Current_CC2 > 0.3f)
+	{
+		return "Discharging";
+	}
+	if(CHARGER == 1)
+	{
+		return "Charge inhibited";
+	}
+	return Flag.Power == 2 ? "Idle" : "Off";
+}
+
 CanTxMessage CAN_TX_Config;
 can_queued_message can_tx_queue[CAN_TX_QUEUE_SIZE];
 int can_tx_queue_head = 0;
 int can_tx_queue_size = 0;
 int can_tx_queue_size_max = 0;
+
+void VESC_CAN_Reinit(void)
+{
+	/*
+	 * Reconfigure the peripheral and discard queued messages from before
+	 * balancing-only shutdown. The status task will publish fresh values.
+	 */
+	CANM_Init();
+	CAN_Config();
+	can_tx_queue_head = 0;
+	can_tx_queue_size = 0;
+}
+
+bool VESC_CAN_Is_Moving(void)
+{
+	int32_t erpm = VESC_CAN_RX_DATA.pSTATUS->Rpm;
+	return erpm >= VESC_CAN_MOVING_ERPM_THRESHOLD ||
+		erpm <= -VESC_CAN_MOVING_ERPM_THRESHOLD;
+}
 
 void VESC_CAN_Transmit_Task(void)
 {
@@ -191,7 +269,7 @@ void VESC_COMM_CAN_Transmit(uint8_t can_id,CAN_PACKET_ID can_packet_id,uint8_t *
 
 void VESC_COMM_CAN_Transmit_Buffer(uint8_t can_id,uint8_t *pdata,unsigned int len,uint8_t send)
 {
-	int ind;
+	int32_t ind;
 	unsigned int i;
 	unsigned int end_i = 0;
 	uint16_t crc;
@@ -277,7 +355,7 @@ void VESC_Send_Notify_Boot(void)
  **************************************************/
 void VESC_Set_BMS_V_TOT(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_V_TOT->Total_Voltage.f, &ind);
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_V_TOT->Charge_Input_Voltage.f, &ind);
@@ -293,7 +371,7 @@ void VESC_Set_BMS_V_TOT(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_I(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_I->Input_Current.f, &ind);
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_I->Input_Current_BMS_IC.f, &ind);
@@ -309,7 +387,7 @@ void VESC_Set_BMS_I(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_AH_WH(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH->Ah_Counter.f, &ind);
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH->Wh_Counter.f, &ind);
@@ -325,7 +403,7 @@ void VESC_Set_BMS_AH_WH(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_V_CELL(VESC_CAN_TYPE *vesc_can_data,uint8_t start_cell_id)
 {
-	int ind = 0;
+	int32_t ind = 0;
 
 	can_tx_buffer[ind++] = start_cell_id;
 	can_tx_buffer[ind++] = storage.config.cell_num;
@@ -353,7 +431,7 @@ void VESC_Set_BMS_V_CELL(VESC_CAN_TYPE *vesc_can_data,uint8_t start_cell_id)
  **************************************************/
 void VESC_Set_BMS_BAL(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 
 	can_tx_buffer[ind++] = storage.config.cell_num;
 	can_tx_buffer[ind++] = 0;
@@ -372,7 +450,7 @@ void VESC_Set_BMS_BAL(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_TEMPS(VESC_CAN_TYPE *vesc_can_data,uint8_t start_sensor_id)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	can_tx_buffer[ind++] = start_sensor_id;
 	can_tx_buffer[ind++] = MAX_TEMP_SENSORS;
@@ -400,7 +478,7 @@ void VESC_Set_BMS_TEMPS(VESC_CAN_TYPE *vesc_can_data,uint8_t start_sensor_id)
  **************************************************/
 void VESC_Set_BMS_HUM(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_int16(can_tx_buffer, vesc_can_data->pBMS_HUM->Temp_Hum_Sensor, &ind);
 	buffer_append_int16(can_tx_buffer, vesc_can_data->pBMS_HUM->Humidity, &ind);
@@ -423,7 +501,7 @@ void VESC_Set_BMS_HUM(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_SOC_SOH_TEMP_STAT(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_int16(can_tx_buffer, vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->V_Cell_Min, &ind);
 	buffer_append_int16(can_tx_buffer, vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->V_Cell_Max, &ind);
@@ -443,7 +521,7 @@ void VESC_Set_BMS_SOC_SOH_TEMP_STAT(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_AH_WH_CHG_TOTAL(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH_CHG_TOTAL->Ah_Charge_Total.f, &ind);
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH_CHG_TOTAL->Wh_Charge_Total.f, &ind);
@@ -459,7 +537,7 @@ void VESC_Set_BMS_AH_WH_CHG_TOTAL(VESC_CAN_TYPE *vesc_can_data)
  **************************************************/
 void VESC_Set_BMS_AH_WH_DIS_TOTAL(VESC_CAN_TYPE *vesc_can_data)
 {
-	int ind = 0;
+	int32_t ind = 0;
 	
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH_DIS_TOTAL->Ah_Discharge_Total.f, &ind);
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f, &ind);
@@ -599,7 +677,7 @@ void VESC_CAN_Receive_Task(void)
 	uint8_t len = message->len;
 	uint8_t *pdata =  message->data;
 	
-	int ind = 0;
+	int32_t ind = 0;
 	uint16_t rx_buffer_len;
 	uint16_t rx_buffer_ind;
 	uint16_t crc;
@@ -687,8 +765,7 @@ void VESC_CAN_Receive_Task(void)
 			case CAN_PACKET_SHUTDOWN:
 				if(Flag.Power != 0 &&
 					 Flag.Charger_ON == 0 &&
-					 VESC_CAN_RX_DATA.pSTATUS->Rpm < 100 &&
-					 VESC_CAN_RX_DATA.pSTATUS->Rpm > -100)
+					 !VESC_CAN_Is_Moving())
 				{
 					Flag.Power = 3;
 				}
@@ -846,6 +923,13 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 			buffer_append_float32_auto(buffer, VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Ah_Discharge_Total.f, &ind);
 			buffer_append_float32_auto(buffer, VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f, &ind);
 			buffer_append_int16(buffer, VESC_CAN_DATA.pBMS_HUM->Pressure, &ind);
+			// VESC Tool 6.06+ reads these optional trailing fields.
+			buffer[ind++] = 1; // BMS values/status format version
+			const char *status = BMS_Get_Status_String();
+			do
+			{
+				buffer[ind++] = (uint8_t)*status;
+			} while(*status++ != '\0');
 			if (reply_to != 0)
 			{
 				VESC_COMM_CAN_Transmit_Buffer(reply_to,buffer,ind,1);
@@ -1131,15 +1215,7 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		break;
 
 		case COMM_BMS_RESET_COUNTERS:
-			// counters are not supported
-			if(pdata[0])
-			{
-				// reset AH counter
-			}
-			if(pdata[1])
-			{
-				// reset WH counter
-			}
+			BMS_Counter_Reset(pdata[0] != 0, pdata[1] != 0);
 		break;
 
 		case COMM_BMS_FORCE_BALANCE:
@@ -1160,8 +1236,7 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		case COMM_REBOOT:
 			if(Flag.Power != 0 &&
 				 Flag.Charger_ON == 0 &&
-				 (VESC_CAN_RX_DATA.pSTATUS->Rpm < 100 &&
-				   VESC_CAN_RX_DATA.pSTATUS->Rpm > -100))
+				 !VESC_CAN_Is_Moving())
 			{
 				Flag.Software_Reset = 1;
 				Flag.Power = 3;
@@ -1172,8 +1247,7 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 			if(Flag.Power != 0 &&
 				 Flag.Charger_ON == 0 &&
 				 (pdata[0] == 1 || // force
-				  (VESC_CAN_RX_DATA.pSTATUS->Rpm < 100 &&
-				   VESC_CAN_RX_DATA.pSTATUS->Rpm > -100)))
+				  !VESC_CAN_Is_Moving()))
 			{
 				if(pdata[1] == 1) // restart
 				{

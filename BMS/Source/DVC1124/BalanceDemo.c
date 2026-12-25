@@ -96,6 +96,19 @@ void BalanceProcess(void)
 	newBals = 0;
 	
 	uiBalMaskFlags=(g_AfeRegs.R103_R105.CB[0]<<16)+(g_AfeRegs.R103_R105.CB[1]<<8)+g_AfeRegs.R103_R105.CB[2];//刷新当前均衡位
+
+	// Keep passive balancing off until the startup CC2 zero calibration is complete.
+	if(!DVC11XX_Current_Zero_Calibration_Is_Done())
+	{
+		shouldBals = 0;
+		if(uiBalMaskFlags != 0)
+		{
+			Balance_Contrl(0);
+			VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i = 0;
+			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing = 0;
+		}
+		return;
+	}
 	
 	for(i=0;i<storage.config.cell_num;i++)
 	{

@@ -34,6 +34,7 @@
 #include "gp2.h"
 #include "BMS_Protection.h"
 #include "iwdg.h"
+#include "coulomb_counter.h"
 
 RCC_ClocksType System_Clock;
 	
@@ -51,6 +52,7 @@ int main(void)
 
 	RCC_GetClocksFreqValue(&System_Clock);
 	Config_Init();
+	BMS_Counter_Init();
 	BMS_Logged_Faults_Init();
 	GP2_Init();
 	User_Delay_init();
@@ -78,15 +80,10 @@ int main(void)
 #if IWDG_DEBUG		
 		IWDG_Init();
 #endif		
-		LDO_ON;
-		User_Delay_xms(50);
-		DSG_ON;
-		CHG_ON;
-		PDSG_OFF;
-		PCHG_OFF;
-		CHARG_OFF;
 		Flag.Software_Reset = 0;
-		Flag.Power = 2;
+		// Re-enter the normal boot sequence so current zero calibration runs
+		// with all power-path FETs off before the outputs are enabled.
+		Flag.Power = 1;
 	}
 	else if(Flash_Did_Return_From_Bootloader())
 	{

@@ -14,6 +14,7 @@
 #define CAN_TX_QUEUE_SIZE 160
 #define CAN_RX_QUEUE_SIZE 80
 #define RX_BUFFER_SIZE 520
+#define VESC_CAN_MOVING_ERPM_THRESHOLD 1000
 
 #define MAX_TEMP_SENSORS 9
 
@@ -176,6 +177,8 @@ extern VESC_CAN_TYPE VESC_CAN_DATA;
 extern int can_tx_queue_size;
 
 void VESC_CAN_Transmit_Task(void);
+void VESC_CAN_Reinit(void);
+bool VESC_CAN_Is_Moving(void);
 
 void VESC_Send_Notify_Boot(void);
 void VESC_Set_BMS_V_TOT(VESC_CAN_TYPE *vesc_can_data);

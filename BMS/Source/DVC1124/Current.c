@@ -6,6 +6,74 @@
 ;  *			          AFE电流计算处理                              		
 ******************************************************************************/
 #include "Current.h"
+#include <stdint.h>
+
+#define CC2_ZERO_CAL_SAMPLE_COUNT 32
+#define CC2_ZERO_CAL_TRIM_COUNT 4
+
+static float cc2_zero_samples[CC2_ZERO_CAL_SAMPLE_COUNT];
+static uint8_t cc2_zero_sample_count;
+static float cc2_zero_offset_a;
+static bool cc2_zero_calibration_done;
+
+bool DVC11XX_Current_Zero_Calibration_Is_Done(void)
+{
+	return cc2_zero_calibration_done;
+}
+
+void DVC11XX_Current_Zero_Calibration_Reset(void)
+{
+	if(!cc2_zero_calibration_done)
+	{
+		cc2_zero_sample_count = 0;
+	}
+}
+
+void DVC11XX_Current_Zero_Calibration_Add_Sample(float current_a)
+{
+	float sorted[CC2_ZERO_CAL_SAMPLE_COUNT];
+	float sum = 0.0f;
+	uint8_t i, j;
+
+	if(cc2_zero_calibration_done)
+	{
+		return;
+	}
+
+	cc2_zero_samples[cc2_zero_sample_count++] = current_a;
+	if(cc2_zero_sample_count < CC2_ZERO_CAL_SAMPLE_COUNT)
+	{
+		return;
+	}
+
+	for(i = 0; i < CC2_ZERO_CAL_SAMPLE_COUNT; i++)
+	{
+		float value = cc2_zero_samples[i];
+		j = i;
+		while(j > 0 && sorted[j - 1] > value)
+		{
+			sorted[j] = sorted[j - 1];
+			j--;
+		}
+		sorted[j] = value;
+	}
+
+	for(i = CC2_ZERO_CAL_TRIM_COUNT;
+		i < CC2_ZERO_CAL_SAMPLE_COUNT - CC2_ZERO_CAL_TRIM_COUNT;
+		i++)
+	{
+		sum += sorted[i];
+	}
+	cc2_zero_offset_a = sum /
+		(float)(CC2_ZERO_CAL_SAMPLE_COUNT - 2 * CC2_ZERO_CAL_TRIM_COUNT);
+	cc2_zero_calibration_done = true;
+}
+
+float DVC11XX_Apply_Current_Zero_Offset(float current_a)
+{
+	return current_a - cc2_zero_offset_a;
+}
+
 /////////////////////////////////////////////////////////////////////////////
 
 

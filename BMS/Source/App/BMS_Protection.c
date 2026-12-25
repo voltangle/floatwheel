@@ -10,7 +10,11 @@
 #include "DVC1124_app.h"
 #include "ppm.h"
 
-logged_faults_data logged_faults __attribute__((__AT__ZERO_INIT(0x20006400)));;
+#ifdef __GNUC__
+logged_faults_data logged_faults __attribute__((section(".logged_faults")));
+#else
+logged_faults_data logged_faults __attribute__((__AT__ZERO_INIT(0x20006400)));
+#endif
 
 void BMS_Logged_Faults_Init(void)
 {

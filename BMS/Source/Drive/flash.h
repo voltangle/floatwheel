@@ -9,6 +9,8 @@
 #define FLASH_MAIN_FIRMWARE_END_ADDRESS   0x0800E000
 #define FLASH_STORAGE_START_ADDRESS       0x0800E000
 #define FLASH_STORAGE_END_ADDRESS         0x08010000
+#define FLASH_CONFIG_STORAGE_END_ADDRESS  (FLASH_STORAGE_END_ADDRESS - FLASH_PAGE_SIZE)
+#define FLASH_COUNTER_STORAGE_ADDRESS     FLASH_CONFIG_STORAGE_END_ADDRESS
 #define FLASH_NEW_FIRMWARE_START_ADDRESS  0x08010000
 #define FLASH_NEW_FIRMWARE_END_ADDRESS    0x0801E000
 #define FLASH_BOOTLOADER_START_ADDRESS    0x0801E000
@@ -31,6 +33,8 @@ bool Flash_Write(uint32_t start, uint32_t *data, uint32_t len);
 bool Flash_Erase_Storage(void);
 bool Flash_Write_Storage(void);
 void Flash_Load_Storage(void);
+bool Flash_Save_Counters(const float counters[6]);
+bool Flash_Load_Counters(float counters[6]);
 bool Flash_Verify_New_Firmware_Image_Hardware_Identifier(uint32_t offset, uint8_t *data, uint32_t len);
 bool Flash_Verify_New_Firmware_Hardware_Identifier(void);
 bool Flash_Verify_New_Firmware(void);

@@ -4,9 +4,17 @@
 #include "flash.h"
 
 // place storage in retained SRAM2 region
+#ifdef __GNUC__
+storage_data storage __attribute__((section(".storage")));
+#else
 storage_data storage __attribute__((__AT__ZERO_INIT(0x20006000)));
+#endif
 
+#ifdef __GNUC__
+const char hw_identifier[] __attribute__((section(".hw_identifier"), used)) = HW_IDENTIFIER;
+#else
 const char hw_identifier[] __attribute__((__AT(HW_IDENTIFIER_ADDRESS))) = HW_IDENTIFIER;
+#endif
 
 void Config_Init()
 {

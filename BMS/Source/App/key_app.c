@@ -1,6 +1,7 @@
 #include "key_app.h"
 #include "confparser.h"
 #include "flash.h"
+#include "vesc_can.h"
 
 /**************************************************
  * @brie  :KEY_Init()
@@ -40,7 +41,7 @@ void KEY_Task(void)
 				Flag.Key_Boot = 1;
 				Flag.Power = 1;
 			}
-			else if(Flag.Charger_ON == 0) //开机充电器充电，按键不关机
+			else if(Flag.Charger_ON == 0 && !VESC_CAN_Is_Moving()) // charger mode and moving both block shutdown
 			{
 				Flag.Power = 3;
 			}

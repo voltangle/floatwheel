@@ -4,9 +4,14 @@
 #include "crc.h"
 #include "flag.h"
 #include <string.h>
+#include <math.h>
 
 // place storage in retained SRAM2 region
+#ifdef __GNUC__
+uint32_t bootloader_trigger __attribute__((section(".bootloader_trigger")));
+#else
 uint32_t bootloader_trigger __attribute__((__AT__ZERO_INIT(0x20007FFC)));
+#endif
 
 void Flash_Init(void)
 {
@@ -49,7 +54,68 @@ bool Flash_Write(uint32_t start, uint32_t *data, uint32_t len)
 
 bool Flash_Erase_Storage(void)
 {
-	return Flash_Erase(FLASH_STORAGE_START_ADDRESS, FLASH_STORAGE_END_ADDRESS);
+	return Flash_Erase(FLASH_STORAGE_START_ADDRESS, FLASH_CONFIG_STORAGE_END_ADDRESS);
+}
+
+typedef struct
+{
+	uint32_t magic;
+	uint32_t version;
+	float counters[6]; // net Ah/Wh, charge Ah/Wh, discharge Ah/Wh
+	uint32_t checksum;
+} flash_counter_record;
+
+#define FLASH_COUNTER_MAGIC 0x434E5452U
+#define FLASH_COUNTER_VERSION 1U
+
+static uint32_t Flash_Counter_Checksum(const flash_counter_record *record)
+{
+	const uint8_t *bytes = (const uint8_t*)record;
+	uint32_t checksum = 0xA5C39E71U;
+	uint32_t i;
+	for(i = 0; i < 32; i++)
+	{
+		checksum = (checksum << 5) | (checksum >> 27);
+		checksum ^= bytes[i];
+	}
+	return checksum;
+}
+
+bool Flash_Save_Counters(const float counters[6])
+{
+	flash_counter_record record;
+	uint32_t i;
+	record.magic = FLASH_COUNTER_MAGIC;
+	record.version = FLASH_COUNTER_VERSION;
+	for(i = 0; i < 6; i++)
+	{
+		record.counters[i] = counters[i];
+	}
+	record.checksum = Flash_Counter_Checksum(&record);
+	return Flash_Erase(FLASH_COUNTER_STORAGE_ADDRESS, FLASH_STORAGE_END_ADDRESS) &&
+		Flash_Write(FLASH_COUNTER_STORAGE_ADDRESS, (uint32_t*)&record, sizeof(record));
+}
+
+bool Flash_Load_Counters(float counters[6])
+{
+	const flash_counter_record *record = (const flash_counter_record*)FLASH_COUNTER_STORAGE_ADDRESS;
+	uint32_t i;
+	if(record->magic != FLASH_COUNTER_MAGIC ||
+		record->version != FLASH_COUNTER_VERSION ||
+		record->checksum != Flash_Counter_Checksum(record))
+	{
+		return false;
+	}
+	for(i = 0; i < 6; i++)
+	{
+		if(!isfinite(record->counters[i]) ||
+			(record->counters[i] < 0.0f && (i == 2 || i == 3 || i == 4 || i == 5)))
+		{
+			return false;
+		}
+		counters[i] = record->counters[i];
+	}
+	return true;
 }
 
 bool Flash_Write_Storage(void)

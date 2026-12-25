@@ -3,6 +3,10 @@
 #include "vesc_can.h"
 #include "DVC1124_app.h"
 #include "can.h"
+#include "coulomb_counter.h"
+#include "flash.h"
+
+static uint8_t resume_from_balance_shutdown = 0;
 
 /**************************************************
  * @brie  :Power_On_Detection()
@@ -119,7 +123,8 @@ static void Power_Boot_Step(void)
 		break;
 		
 		case 1:
-			if(Software_Counter_1ms.PWR_Boot >= 200)
+			if(Software_Counter_1ms.PWR_Boot >= 200 &&
+				DVC11XX_Current_Zero_Calibration_Is_Done())
 			{
 				LDO_ON;
 				Software_Counter_1ms.PWR_Boot = 0;
@@ -144,6 +149,11 @@ static void Power_Boot_Step(void)
 				CHG_ON;
 				PDSG_OFF;
 				PCHG_OFF;
+				if(resume_from_balance_shutdown)
+				{
+					VESC_CAN_Reinit();
+					resume_from_balance_shutdown = 0;
+				}
 				power_step = 0;
 				Flag.Power = 2;	//开机完成
 			}
@@ -188,7 +198,9 @@ void Power_Task(void)
 			CHARG_OFF;
 			Flag.Key_Boot = 0;
 		
-			if((newBals != 0) && (Flag.Short_Circuit == 0))
+			if((newBals != 0) &&
+				(Flag.Short_Circuit == 0) &&
+				bootloader_trigger != BOOTLOADER_INIT_MAGIC_WORD)
 			{
 				LED_Flicker_Time = 1000;
 				Flag.Power = 4;
@@ -196,6 +208,7 @@ void Power_Task(void)
 			}
 
 			CAN_Reset();
+			BMS_Counter_Save();
 			
 			if(Flag.Software_Reset == 0)
 			{
@@ -214,10 +227,12 @@ void Power_Task(void)
 		break;
 		
 		case 4:	//关机后继续平衡充
+			resume_from_balance_shutdown = 1;
 			if((newBals == 0) || (Flag.Short_Circuit == 1))		//平衡充结束
 			{
 				LED_OFF;
 				CAN_Reset();
+				BMS_Counter_Save();
 				
 				if(Flag.Software_Reset == 0)
 				{
