@@ -16,7 +16,15 @@
 #define RX_BUFFER_SIZE 520
 #define VESC_CAN_MOVING_ERPM_THRESHOLD 1000
 
-#define MAX_TEMP_SENSORS 9
+// VESC Tool BMS format v1 temperature order.
+enum {
+	BMS_TEMP_IC,
+	BMS_TEMP_CELL_MIN,
+	BMS_TEMP_CELL_MAX,
+	BMS_TEMP_MOSFET,
+	BMS_TEMP_AMBIENT,
+	MAX_TEMP_SENSORS
+};
 
 typedef struct
 {
@@ -114,18 +122,7 @@ typedef struct
 
 typedef struct
 {
-	/*
-		0 - BMS temperature GP3
-		1 - Battery temperature GP1
-		2 - Battery temperature GP4
-		3 - High voltage
-		4 - Low voltage
-		5 - Discharge high current
-		6 - Charge high current
-		7 - High temperature
-		8 - Low temperature
-	 */
-	uint16_t		BMS_Single_Temp[MAX_TEMP_SENSORS];	//电池温度	扩大100倍发送
+	int16_t BMS_Single_Temp[MAX_TEMP_SENSORS]; // hundredths of a degree C
 }CAN_BMS_TEMPS;
 
 typedef struct
@@ -191,6 +188,7 @@ void VESC_Set_BMS_HUM(VESC_CAN_TYPE *vesc_can_data);
 void VESC_Set_BMS_SOC_SOH_TEMP_STAT(VESC_CAN_TYPE *vesc_can_data);
 void VESC_Set_BMS_AH_WH_CHG_TOTAL(VESC_CAN_TYPE *vesc_can_data);
 void VESC_Set_BMS_AH_WH_DIS_TOTAL(VESC_CAN_TYPE *vesc_can_data);
+void VESC_Send_BMS_Status_Text(void);
 
 typedef struct
 {

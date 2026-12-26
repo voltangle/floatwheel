@@ -3,14 +3,19 @@
 
 #include "conf_general.h"
 #include "n32l40x_flash.h"
+#include "cell_resistance.h"
 
 #define FLASH_PAGE_SIZE                   0x800
 #define FLASH_MAIN_FIRMWARE_START_ADDRESS 0x08000000
 #define FLASH_MAIN_FIRMWARE_END_ADDRESS   0x0800E000
 #define FLASH_STORAGE_START_ADDRESS       0x0800E000
 #define FLASH_STORAGE_END_ADDRESS         0x08010000
-#define FLASH_CONFIG_STORAGE_END_ADDRESS  (FLASH_STORAGE_END_ADDRESS - FLASH_PAGE_SIZE)
-#define FLASH_COUNTER_STORAGE_ADDRESS     FLASH_CONFIG_STORAGE_END_ADDRESS
+/* One page each for config and resistance journal; one page remains reserved. */
+#define FLASH_CONFIG_STORAGE_END_ADDRESS  (FLASH_STORAGE_START_ADDRESS + FLASH_PAGE_SIZE)
+#define FLASH_RESISTANCE_JOURNAL_START_ADDRESS FLASH_CONFIG_STORAGE_END_ADDRESS
+#define FLASH_RESISTANCE_JOURNAL_END_ADDRESS   (FLASH_RESISTANCE_JOURNAL_START_ADDRESS + FLASH_PAGE_SIZE)
+#define FLASH_RESERVED_STORAGE_START_ADDRESS   FLASH_RESISTANCE_JOURNAL_END_ADDRESS
+#define FLASH_COUNTER_STORAGE_ADDRESS     (FLASH_STORAGE_END_ADDRESS - FLASH_PAGE_SIZE)
 #define FLASH_NEW_FIRMWARE_START_ADDRESS  0x08010000
 #define FLASH_NEW_FIRMWARE_END_ADDRESS    0x0801E000
 #define FLASH_BOOTLOADER_START_ADDRESS    0x0801E000
@@ -35,6 +40,11 @@ bool Flash_Write_Storage(void);
 void Flash_Load_Storage(void);
 bool Flash_Save_Counters(const float counters[6]);
 bool Flash_Load_Counters(float counters[6]);
+bool Flash_Load_Cell_Resistance_Journal(
+		cell_resistance_journal_entry_t entries[CELL_RESISTANCE_JOURNAL_MAX_ENTRIES],
+		uint8_t *count);
+bool Flash_Append_Cell_Resistance_Journal(
+		const cell_resistance_journal_entry_t *entry);
 bool Flash_Verify_New_Firmware_Image_Hardware_Identifier(uint32_t offset, uint8_t *data, uint32_t len);
 bool Flash_Verify_New_Firmware_Hardware_Identifier(void);
 bool Flash_Verify_New_Firmware(void);

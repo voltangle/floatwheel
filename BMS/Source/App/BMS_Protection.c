@@ -88,7 +88,6 @@ void BMS_Overvoltage_Protection(void)
 		lock = 1;
 		CHARG_OFF;					//关闭充电器
 		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
-		VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[3] = 9900;	//错误代码
 		if(Flag.Overvoltage == 0)
 		{
 			Flag.Overvoltage = 1;
@@ -110,7 +109,6 @@ void BMS_Overvoltage_Protection(void)
 				Flag.Charger_ON = 0;
 				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
 			}
-			VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[3] = 0;	//错误代码
 			
 			r0 = g_AfeRegs.R0.cleanflag;
 			clean_flag &= ~(1<<6);
@@ -187,7 +185,6 @@ void BMS_Undervoltage_Protection(void)
 	if((val1 != 0) && (Software_Counter_1ms.Undervoltage_Protection_Delay > 15000)) //发生欠压并保持了15S
 	{
 		lock = 1;
-		VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[4] = 9900;	//错误代码
 		
 		if(CHARGER == 0)	//没插入充电器，欠压保护关机
 		{
@@ -216,7 +213,6 @@ void BMS_Undervoltage_Protection(void)
 			lock = 0;
 			Software_Counter_1ms.Undervoltage_Protection_Delay = 0;
 			
-			VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[4] = 0;	//错误代码
 			
 			r0 = g_AfeRegs.R0.cleanflag;
 			clean_flag &= ~(1<<5);
@@ -248,7 +244,6 @@ void BMS_Discharge_Overcurrent_Protection(void)
 	
 	if(DVC_1124.Current_CC2 > max_discharge_current)	//110A过流
 	{
-		VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[5] = 9900;	//错误代码
 		
 		if(Software_Counter_1ms.Discharge_Overcurrent_Delay >= discharge_overcurrent_delay)	//放电过流持续1S，关机
 		{
@@ -281,7 +276,6 @@ void BMS_Discharge_Overcurrent_Protection(void)
 	{
 		Flag.Electric_Discharge_Overcurrent = 0;
 		Software_Counter_1ms.Discharge_Overcurrent_Delay = 0;
-		VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[5] = 0;	//错误代码
 	}
 }
 
@@ -306,7 +300,6 @@ void BMS_Charge_Overcurrent_Protection(void)
 	{
 		CHARG_OFF;					//关闭充电器
 		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
-		VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[6] = 9900;	//错误代码
 		lock = 1;
 		if(Flag.Charging_Overcurrent == 0)
 		{
@@ -322,7 +315,6 @@ void BMS_Charge_Overcurrent_Protection(void)
 			if(Software_Counter_1ms.Charge_Overcurrent_Delay > charge_overcurrent_delay)
 			{
 				lock = 0;
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[6] = 0;	//错误代码
 				
 				if(
 					CHARGER == 1 && 
@@ -401,7 +393,6 @@ void BMS_Overtemperature_Protection(void)
 			{
 				CHARG_OFF;					//关闭充电器
 				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[7] = 9900;	//错误代码
 				lock = 1;
 				if(Flag.Overtemperature == 0)
 				{
@@ -426,7 +417,6 @@ void BMS_Overtemperature_Protection(void)
 			Software_Counter_1ms.Overtemperature_Protection_Delay = 0;
 			Flag.Overtemperature = 0;
 			lock = 0;
-			VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[7] = 0;	//错误代码 T9
 			
 			if(
 				CHARGER == 1 && 
@@ -467,7 +457,6 @@ void BMS_Low_Temperature_Protection(void)
 			{
 				CHARG_OFF;					//关闭充电器
 				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[8] = 9900;	//错误代码
 				lock = 1;
 				if(Flag.Lowtemperature == 0)
 				{
@@ -483,7 +472,6 @@ void BMS_Low_Temperature_Protection(void)
 				)
 			{
 				//没插入充电器没有动作
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[8] = 9900;	//错误代码
 				lock = 1;
 				if(Flag.Lowtemperature == 0)
 				{
@@ -512,7 +500,6 @@ void BMS_Low_Temperature_Protection(void)
 					Flag.Charger_ON = 0;
 					VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
 				}
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[8] = 0;	//错误代码
 				Flag.Lowtemperature = 0;
 				lock = 0;
 			}
@@ -524,7 +511,6 @@ void BMS_Low_Temperature_Protection(void)
 				)
 			{
 				//没有动作
-				VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[8] = 0;	//错误代码
 				Flag.Lowtemperature = 0;
 				lock = 0;
 			}

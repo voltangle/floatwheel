@@ -35,6 +35,7 @@
 #include "BMS_Protection.h"
 #include "iwdg.h"
 #include "coulomb_counter.h"
+#include "cell_resistance.h"
 
 RCC_ClocksType System_Clock;
 	
@@ -52,6 +53,7 @@ int main(void)
 
 	RCC_GetClocksFreqValue(&System_Clock);
 	Config_Init();
+	BMS_Cell_Resistance_Init();
 	BMS_Counter_Init();
 	BMS_Logged_Faults_Init();
 	GP2_Init();

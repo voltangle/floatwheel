@@ -31,3 +31,31 @@ The ADV2 build compresses `Source/Config/settings.xml` in the qCompress-compatib
 format and embeds it as a read-only ARM object with GNU `objcopy`. The generated
 payload and object are placed under `build/config/`; no generated XML byte array
 is checked into the source tree.
+
+Temperature telemetry uses VESC Tool format v1: IC, Cell Min, Cell Max,
+MOSFET (GP3), and Ambient. Cell Min/Max are the extrema of the two pack probes
+(GP1 and GP4); Ambient is marked unavailable because the board has no ambient
+sensor. `bms_get_values` includes the GP1/GP4 mapping in its labels.
+
+The cell-resistance measurement algorithm is **experimental and a work in
+progress**. Its estimates are not validated or calibrated and must not be
+treated as authoritative cell-health measurements or used as the basis for
+safety-critical decisions.
+
+The `bms_cell_res` VESC Tool terminal command reports per-cell effective DCIR
+estimates. The estimator accepts stable discharge-current rises of at least
+5 A and uses the first fresh cell-voltage scan at least 1 s after the rise.
+The VADC is synchronized to every eighth CC2 cycle, so voltage scans can be
+several seconds apart; the estimator allows up to 5 s between scans. It ignores
+events while balancing and retains the latest five accepted estimates per cell
+in RAM; values are not persisted across reboot.
+The reported spread and quality label are diagnostic indicators, not calibrated
+uncertainties. Validate estimates against controlled load-step measurements
+before using them for SOH or heat-loss decisions.
+
+Accepted resistance events are stored in a CRC-protected flash journal. The
+journal retains the latest five pack-wide events for per-cell statistics across
+reboots. Its append page is separate from the one-page config area and the
+coulomb-counter page; one additional 2 KiB storage page is reserved for future
+use. The journal appends records until its page fills, then compacts the newest
+five entries before continuing.

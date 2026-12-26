@@ -15,6 +15,7 @@
 typedef struct
 {
 	float 		Voltage;	//电池电压
+	uint16_t	Single_Voltage_Raw[AFE_MAX_CELL_CNT];
 	uint16_t	Single_Voltage[AFE_MAX_CELL_CNT];
 	uint16_t	Single_Voltage_Last[AFE_MAX_CELL_CNT];
 	uint16_t	Single_Voltage_Min;
@@ -27,9 +28,24 @@ typedef struct
 	float       Current_CC2;//CC2电流
 }DVC1124_Type;
 
+typedef struct
+{
+	uint32_t task_polls;
+	uint32_t status_reads_ok;
+	uint32_t vadc_ready;
+	uint32_t voltage_reads_ok;
+	uint32_t cc2_ready;
+	uint32_t cc2_reads_ok;
+	uint32_t calibrated_current_samples;
+	uint32_t resistance_calls;
+	uint32_t calibration_gate_skips;
+	uint8_t current_calibration_done;
+} DVC1124_Sample_Diagnostics;
+
 extern DVC1124_Type	DVC_1124;
 
 void DVC1124_Task(void);
+void DVC1124_Get_Sample_Diagnostics(DVC1124_Sample_Diagnostics *diagnostics);
 float GetPowerLevel(float battery_voltage);
 
 #endif

@@ -10,6 +10,7 @@
 #include "DVC1124_app.h"
 #include "BMS_Protection.h"
 #include "coulomb_counter.h"
+#include "cell_resistance.h"
 
 extern const uint8_t _binary_bms_config_bin_start[];
 extern const uint8_t _binary_bms_config_bin_end[];
@@ -50,7 +51,9 @@ CAN_BMS_HUM		BMS_HUM =
 	.Pressure = 0,
 };
 
-CAN_BMS_SOC_SOH_TEMP_STAT	BMS_SOC_SOH_TEMP_STAT = 
+#define BMS_DATA_VERSION 1u
+
+CAN_BMS_SOC_SOH_TEMP_STAT	BMS_SOC_SOH_TEMP_STAT =
 {
 	.V_Cell_Min = 0,				//单节电池最低电压 扩大1000倍发送
 	.V_Cell_Max = 0,				//单节电池最高电压 扩大1000倍发送
@@ -510,7 +513,9 @@ void VESC_Set_BMS_SOC_SOH_TEMP_STAT(VESC_CAN_TYPE *vesc_can_data)
 	can_tx_buffer[ind++] =  (uint8_t)(vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->Soc * 255);
 	can_tx_buffer[ind++] =  (uint8_t)(vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->Soh * 255);
 	can_tx_buffer[ind++] =  (uint8_t)(roundf(vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->T_Cell_Max));
-	can_tx_buffer[ind++] =  vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->Stat.i;
+	// The controller uses the high nibble to select the temperature labels.
+	can_tx_buffer[ind++] = (vesc_can_data->pBMS_SOC_SOH_TEMP_STAT->Stat.i & 0x0F) |
+		(BMS_DATA_VERSION << 4);
 
 	VESC_COMM_CAN_Transmit(0xFF,CAN_PACKET_BMS_SOC_SOH_TEMP_STAT,can_tx_buffer,ind);
 }
@@ -545,6 +550,20 @@ void VESC_Set_BMS_AH_WH_DIS_TOTAL(VESC_CAN_TYPE *vesc_can_data)
 	buffer_append_float32_auto(can_tx_buffer, vesc_can_data->pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f, &ind);
 
 	VESC_COMM_CAN_Transmit(0xFF,CAN_PACKET_BMS_AH_WH_DIS_TOTAL,can_tx_buffer,ind);
+}
+
+void VESC_Send_BMS_Status_Text(void)
+{
+	// The receiver overwrites eight bytes per frame, even for shorter statuses.
+	uint8_t text[40] = {0};
+	const char *status = BMS_Get_Status_String();
+	size_t len = strlen(status);
+	memcpy(text, status, len < sizeof(text) ? len : sizeof(text) - 1);
+
+	for(int i = 0; i < 5; i++)
+	{
+		VESC_COMM_CAN_Transmit(0xFF, CAN_PACKET_BMS_STATUS_1 + i, text + 8*i, 8);
+	}
 }
 
 void VESC_Send_Pong(uint8_t can_id)
@@ -926,7 +945,7 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 			buffer_append_float32_auto(buffer, VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f, &ind);
 			buffer_append_int16(buffer, VESC_CAN_DATA.pBMS_HUM->Pressure, &ind);
 			// VESC Tool 6.06+ reads these optional trailing fields.
-			buffer[ind++] = 1; // BMS values/status format version
+			buffer[ind++] = BMS_DATA_VERSION;
 			const char *status = BMS_Get_Status_String();
 			do
 			{
@@ -1269,14 +1288,44 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 			{
 				return;
 			}
-		  pdata[len] = '\0';
-		  VESC_Process_Terminal_Command((char*)pdata,reply_to);
+			// A short CAN frame may have no room for a trailing NUL.
+			memcpy(buffer, pdata, len);
+			while(len && (buffer[len - 1] == '\r' || buffer[len - 1] == '\n'))
+			{
+				len--;
+			}
+			buffer[len] = '\0';
+			VESC_Process_Terminal_Command((char*)buffer, reply_to);
 		break;
 
 		default:
 		break;
 	}
 }
+
+// newlib-nano omits %f. Give each argument its own caller-owned buffer.
+static const char *terminal_decimal(char *out, double value, int digits)
+{
+	unsigned long scale = digits == 3 ? 1000 : 100;
+	double magnitude = fabs(value);
+	if(!(magnitude < 1000000000.0))
+	{
+		return "--";
+	}
+	unsigned long whole = (unsigned long)magnitude;
+	unsigned long fraction = (unsigned long)((magnitude - whole) * scale + 0.5);
+	if(fraction == scale)
+	{
+		whole++;
+		fraction = 0;
+	}
+	snprintf(out, 16, "%s%lu.%0*lu", value < 0 && (whole || fraction) ? "-" : "",
+		whole, digits, fraction);
+	return out;
+}
+
+#define DEC2(value) terminal_decimal((char[16]){0}, (value), 2)
+#define DEC3(value) terminal_decimal((char[16]){0}, (value), 3)
 
 void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 {
@@ -1345,21 +1394,21 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 				VESC_Printf(
 					can_id,
 					"Fault            : %s\n"
-					"Fault Age        : %.0f s\n"
-					"Current IC       : %.2f A\n"
-					"Temp Batt        : %.2f deg C\n"
-					"Temp IC          : %.2f deg C\n"
-					"Temp PCB         : %.2f deg C\n"
-					"V Cell Min       : %.3f V\n"
-					"V Cell Max       : %.3f V\n",
+					"Fault Age        : %lu s\n"
+					"Current IC       : %s A\n"
+					"Temp Batt        : %s deg C\n"
+					"Temp IC          : %s deg C\n"
+					"Temp PCB         : %s deg C\n"
+					"V Cell Min       : %s V\n"
+					"V Cell Max       : %s V\n",
 					BMS_Convert_Fault_To_Name(logged_faults.faults[i].fault),
-					(logged_faults.time_ms - logged_faults.faults[i].fault_time_ms) / 1000.0,
-					logged_faults.faults[i].current_ic,
-					logged_faults.faults[i].temp_batt,
-					logged_faults.faults[i].temp_ic,
-					logged_faults.faults[i].temp_pcb,
-					logged_faults.faults[i].v_cell_min,
-					logged_faults.faults[i].v_cell_max
+					(unsigned long)((logged_faults.time_ms - logged_faults.faults[i].fault_time_ms) / 1000),
+					DEC2(logged_faults.faults[i].current_ic),
+					DEC2(logged_faults.faults[i].temp_batt),
+					DEC2(logged_faults.faults[i].temp_ic),
+					DEC2(logged_faults.faults[i].temp_pcb),
+					DEC3(logged_faults.faults[i].v_cell_min),
+					DEC3(logged_faults.faults[i].v_cell_max)
 				);
 			}
 		}
@@ -1371,7 +1420,7 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 	}
 	else if (strcmp(str, "volt") == 0)
 	{
-		VESC_Printf(can_id,"Input voltage: %.2f\n",VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f);
+		VESC_Printf(can_id,"Input voltage: %s\n",DEC2(VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f));
 	}
 	else if (strcmp(str, "hw_status") == 0)
 	{
@@ -1430,80 +1479,187 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 	}
 	else if (strcmp(str, "uptime") == 0)
 	{
-		VESC_Printf(can_id, "Uptime: %.2f s\n", Software_Counter_1ms.System_Time / 1000.0);
+		VESC_Printf(can_id, "Uptime: %s s\n", DEC2(Software_Counter_1ms.System_Time / 1000.0));
 	}
 	else if (strcmp(str, "bms_get_values") == 0)
 	{
 		VESC_Printf(
 			can_id,
-			"V tot: %.2f V charge: %.2f\n"
-			"I in: %.2f I in_ic: %.2f\n"
-			"Ah: %.2f Wh: %.2f\n"
-			"Ah charge tot: %.2f discharge tot: %.2f\n"
-			"Wh charge tot: %.2f discharge tot: %.2f",
-			VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f,
-			VESC_CAN_DATA.pBMS_V_TOT->Charge_Input_Voltage.f,
-			VESC_CAN_DATA.pBMS_I->Input_Current.f,
-			VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f,
-			VESC_CAN_DATA.pBMS_AH_WH->Ah_Counter.f,
-			VESC_CAN_DATA.pBMS_AH_WH->Wh_Counter.f,
-			VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Ah_Charge_Total.f,
-			VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Ah_Discharge_Total.f,
-			VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Wh_Charge_Total.f,
-			VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f
+			"V tot: %s V charge: %s\n"
+			"I in: %s I in_ic: %s\n"
+			"Ah: %s Wh: %s\n"
+			"Ah charge tot: %s discharge tot: %s\n"
+			"Wh charge tot: %s discharge tot: %s",
+			DEC2(VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f),
+			DEC2(VESC_CAN_DATA.pBMS_V_TOT->Charge_Input_Voltage.f),
+			DEC2(VESC_CAN_DATA.pBMS_I->Input_Current.f),
+			DEC2(VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH->Ah_Counter.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH->Wh_Counter.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Ah_Charge_Total.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Ah_Discharge_Total.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Wh_Charge_Total.f),
+			DEC2(VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f)
 		);
 
-		VESC_Printf(can_id,"\nCell\tV\tBalancing");
+		// Batch rows to keep a full 24-cell report within the CAN TX queue.
+		char rows[224] = "Cell\tV\tBalancing";
+		size_t used = strlen(rows);
 		for(i=0;i<storage.config.cell_num;i++)
 		{
-			VESC_Printf(can_id,"C%d\t%.3f\t%s", i+1, VESC_CAN_DATA.pBMS_V_CELL->BMS_Single_Voltage[i] / 1000.0, (VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i & (1 << i)) ? "Yes" : "No");
+			unsigned int mv = VESC_CAN_DATA.pBMS_V_CELL->BMS_Single_Voltage[i];
+			used += snprintf(rows + used, sizeof(rows) - used, "\nC%d\t%u.%03u\t%s",
+				i+1, mv / 1000, mv % 1000,
+				(VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i & (1u << i)) ? "Yes" : "No");
+			if((i+1) % 12 == 0 || i+1 == storage.config.cell_num)
+			{
+				VESC_Printf(can_id, "%s", rows);
+				used = 0;
+			}
 		}
 
-		VESC_Printf(can_id,"\nTemp\tdeg C\nIc\t%.2f", VESC_CAN_DATA.pBMS_HUM->Temp_IC / 100.0);
+		static const char *const temp_names[MAX_TEMP_SENSORS] = {
+			[BMS_TEMP_IC] = "IC",
+			[BMS_TEMP_CELL_MIN] = "Cell Min (GP1/GP4)",
+			[BMS_TEMP_CELL_MAX] = "Cell Max (GP1/GP4)",
+			[BMS_TEMP_MOSFET] = "MOSFET board",
+			[BMS_TEMP_AMBIENT] = "Ambient (not fitted)"
+		};
+		used = snprintf(rows, sizeof(rows), "Temp\tdeg C");
 		for(i=0;i<MAX_TEMP_SENSORS;i++)
 		{
-			VESC_Printf(can_id,"T%d\t%.2f", i+2, VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[i] / 100.0);
+			used += snprintf(rows + used, sizeof(rows) - used, "\nT%d %s\t%s", i+1, temp_names[i],
+				DEC2(VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[i] / 100.0));
 		}
+		VESC_Printf(can_id, "%s", rows);
 
 		VESC_Printf(
 			can_id,
-			"\nHum: %.2f temp: %.2f\n"
-			"Highest cell temp: %.2f\n"
-			"Soc: %.2f Soh: %.2f\n"
+			"Hum: %s temp: %s\n"
+			"Highest cell temp: %s\n"
+			"Soc: %s Soh: %s\n"
 			"Can id: %d\n",
-			VESC_CAN_DATA.pBMS_HUM->Humidity / 100.0,
-			VESC_CAN_DATA.pBMS_HUM->Temp_Hum_Sensor / 100.0,
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->T_Cell_Max,
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soc * 100,
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soh * 100,
+			DEC2(VESC_CAN_DATA.pBMS_HUM->Humidity / 100.0),
+			DEC2(VESC_CAN_DATA.pBMS_HUM->Temp_Hum_Sensor / 100.0),
+			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->T_Cell_Max),
+			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soc * 100),
+			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soh * 100),
 			storage.config.controller_id
 		);
 	}
+	else if (strcmp(str, "bms_cell_res") == 0)
+	{
+		cell_resistance_result_t result;
+		cell_resistance_diagnostics_t diagnostics;
+		DVC1124_Sample_Diagnostics samples;
+		const char *quality;
+
+		BMS_Cell_Resistance_Get_Diagnostics(&diagnostics);
+		DVC1124_Get_Sample_Diagnostics(&samples);
+		VESC_Printf(can_id,
+			"Cell DCIR (mOhm); first voltage scan >=1s after step; I+ discharge.\n"
+			"V:%lu/%lu CC2:%lu/%lu cal:%u calls:%lu | events:%lu ok:%lu abort:%lu\n"
+			"I:%ld base:%ld dI:%ldmA cand:%s bal:%lu gap:%lu invalid:%lu jfail:%lu\n"
+			"Cell\tR\tSpread\tN\tTempC\tQuality\n",
+			(unsigned long)samples.vadc_ready,
+			(unsigned long)samples.voltage_reads_ok,
+			(unsigned long)samples.cc2_ready,
+			(unsigned long)samples.cc2_reads_ok,
+			(unsigned int)samples.current_calibration_done,
+			(unsigned long)samples.resistance_calls,
+			(unsigned long)diagnostics.candidates,
+			(unsigned long)diagnostics.accepted_events,
+			(unsigned long)diagnostics.unstable_aborts,
+			(long)(diagnostics.last_current_a * 1000.0f),
+			(long)(diagnostics.baseline_current_a * 1000.0f),
+			(long)(diagnostics.last_delta_current_a * 1000.0f),
+			diagnostics.candidate_active ? "yes" : "no",
+			(unsigned long)diagnostics.balancing_samples_skipped,
+			(unsigned long)diagnostics.sample_gap_resets,
+			(unsigned long)diagnostics.invalid_sample_resets,
+			(unsigned long)diagnostics.journal_write_failures);
+		for(i = 0; i < storage.config.cell_num; i++)
+		{
+			long resistance_x100;
+			long spread_x100;
+			if(!BMS_Cell_Resistance_Get((uint8_t)i, &result))
+			{
+				VESC_Printf(can_id, "C%d\t--\t--\t0\t--\tNo data\n",
+					i + 1);
+				continue;
+			}
+
+			if(result.sample_count < 3)
+			{
+				quality = "low";
+			}
+			else if(result.sample_count < 5)
+			{
+				quality = "med";
+			}
+			else if(result.spread_milliohms <=
+					result.median_milliohms * 0.2f)
+			{
+				quality = "high";
+			}
+			else
+			{
+				quality = "scatter";
+			}
+
+			resistance_x100 =
+				(long)(result.median_milliohms * 100.0f + 0.5f);
+			spread_x100 =
+				(long)(result.spread_milliohms * 100.0f + 0.5f);
+			if(result.has_temperature)
+			{
+				long temperature_x10 =
+					(long)(result.median_temperature_c * 10.0f +
+						(result.median_temperature_c >= 0.0f ?
+						 0.5f : -0.5f));
+				long temperature_fraction = temperature_x10 % 10;
+				if(temperature_fraction < 0)
+				{
+					temperature_fraction = -temperature_fraction;
+				}
+				VESC_Printf(can_id,
+					"C%d\t%ld.%02ld\t%ld.%02ld\t%d\t%ld.%ld\t%s\n",
+					i + 1, resistance_x100 / 100, resistance_x100 % 100,
+					spread_x100 / 100, spread_x100 % 100,
+					result.sample_count, temperature_x10 / 10,
+					temperature_fraction, quality);
+			}
+			else
+			{
+				VESC_Printf(can_id, "C%d\t%ld.%02ld\t%ld.%02ld\t%d\t--\t%s\n",
+					i + 1, resistance_x100 / 100, resistance_x100 % 100,
+					spread_x100 / 100, spread_x100 % 100,
+					result.sample_count, quality);
+			}
+		}
+		VESC_Printf(can_id,
+			"Quality is a sample-count/scatter indicator, not a calibrated uncertainty.\n");
+	}
 	else if (strcmp(str, "help") == 0)
 	{
+		// Keep each COMM_PRINT below the long-offset CAN fragmentation boundary.
 		VESC_Printf(
 			can_id,
 			"Valid commands are:\n"
-			"help\n"
-			"  Show this help\n"
-			"ping\n"
-			"  Print pong here to see if the reply works\n"
-			"fault\n"
-			"  Prints the current fault code\n"
-			"faults\n"
-			"  Prints all stored fault codes and conditions when they arrived\n"
-			"faults_clear\n"
-			"  Clears all stored fault codes\n"
-			"volt\n"
-			"  Prints different voltages\n"
-			"hw_status\n"
-			"  Print some hardware status information.\n"
-			"fw_info\n"
-			"  Print detailed firmware info.\n"
-			"uptime\n"
-			"  Prints how many seconds have passed since boot.\n"
-			"bms_get_values\n"
-			"  Print bms data readings.\n"
+			"help          Show this list\n"
+			"ping          Reply with pong\n"
+			"fault         Show current fault\n"
+			"faults        Show stored faults and conditions\n"
+			"faults_clear  Clear stored faults"
+		);
+		VESC_Printf(
+			can_id,
+			"volt           Show input voltage\n"
+			"hw_status      Show hardware status\n"
+			"fw_info        Show firmware details\n"
+			"uptime         Show seconds since boot\n"
+			"bms_get_values Show BMS readings\n"
+			"bms_cell_res   Show per-cell discharge resistance (DCIR)\n"
 		);
 	}
 	else

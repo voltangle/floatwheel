@@ -35,7 +35,8 @@ COMMON_SRC := $(LIB) $(CMSIS)/device/system_n32l40x.c \
 	Source/App/flag.c Source/Drive/led.c Source/Drive/flash.c \
 	Source/App/coulomb_counter.c \
 	Source/VESC/buffer.c Source/VESC/crc.c
-APP_SRC := $(COMMON_SRC) Source/User/main.c Source/User/n32l40x_it.c \
+APP_SRC := $(COMMON_SRC) Source/App/cell_resistance.c \
+	Source/User/main.c Source/User/n32l40x_it.c \
 	Source/User/gcc_init.c \
 	Source/App/led_app.c Source/App/vesc_can.c \
 	Source/App/vesc_can_app.c Source/App/key_app.c Source/App/power_app.c \
