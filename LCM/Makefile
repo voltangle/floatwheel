@@ -1,5 +1,5 @@
 ROOT := $(abspath .)
-BUILD_DIR ?= build-gcc
+BUILD_DIR ?= build-gcc/$(TARGET)
 TARGET ?= ADV2
 CC = arm-none-eabi-gcc
 OBJCOPY ?= arm-none-eabi-objcopy
@@ -70,9 +70,10 @@ SOURCES := Code/User/startup_hk32f030m_gcc.c $(APP_SOURCES) $(LIB_SOURCES)
 OBJECTS := $(patsubst %.c,$(BUILD_DIR)/%.o,$(SOURCES))
 ELF := $(BUILD_DIR)/$(OUTPUT).elf
 HEX := $(BUILD_DIR)/$(OUTPUT).hex
+BIN := $(BUILD_DIR)/$(OUTPUT).bin
 
 .PHONY: all clean help
-all: $(HEX)
+all: $(ELF) $(HEX) $(BIN)
 
 help:
 	@echo "GCC build targets: ADV2 (default), ADV-P42A, ADV-DG40, GTV, PintV, XRV"
@@ -88,6 +89,9 @@ $(ELF): $(OBJECTS) Project/GCC/hk32f030mf4p6.ld
 
 $(HEX): $(ELF)
 	$(OBJCOPY) -O ihex $< $@
+
+$(BIN): $(ELF)
+	$(OBJCOPY) -O binary $< $@
 
 clean:
 	rm -rf $(BUILD_DIR)
