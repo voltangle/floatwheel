@@ -87,18 +87,36 @@ int32_t confparser_serialize_main_config_t(uint8_t *buffer, const main_config_t 
 	buffer_append_uint16(buffer, conf->soc_full_hold_time_s, &ind);
 	buffer_append_float32_auto(buffer, conf->soc_idle_current_threshold_a, &ind);
 	buffer_append_uint16(buffer, conf->soc_idle_hold_time_s, &ind);
+	buffer_append_float16(buffer, conf->t_balance_ic_max, 10, &ind);
+	buffer_append_float16(buffer, conf->t_balance_ic_resume, 10, &ind);
 
 	return ind;
 }
 
-bool confparser_deserialize_main_config_t(const uint8_t *buffer, main_config_t *conf) {
+bool confparser_balance_limits_valid(const main_config_t *conf) {
+	return conf->t_balance_ic_max >= 20 && conf->t_balance_ic_max <= 80 &&
+		conf->t_balance_ic_resume >= 0 &&
+		conf->t_balance_ic_resume <= conf->t_balance_ic_max - 1;
+}
+
+bool confparser_deserialize_main_config_t(const uint8_t *buffer, uint32_t len, main_config_t *conf) {
 	int32_t ind = 0;
 
+	if(len < 4) {
+		return false;
+	}
 	uint32_t signature = buffer_get_uint32(buffer, &ind);
-	if (signature != MAIN_CONFIG_T_SIGNATURE &&
-			signature != MAIN_CONFIG_T_SIGNATURE_PREV &&
-			signature != MAIN_CONFIG_T_SIGNATURE_PREV2 &&
-			signature != MAIN_CONFIG_T_SIGNATURE_LEGACY) {
+	// Each schema appended fields to the previous wire format.
+	uint32_t expected;
+	switch(signature) {
+	case MAIN_CONFIG_T_SIGNATURE_LEGACY: expected = 261; break;
+	case MAIN_CONFIG_T_SIGNATURE_PREV: expected = 275; break;
+	case MAIN_CONFIG_T_SIGNATURE_PREV2:
+	case MAIN_CONFIG_T_SIGNATURE_PREV3: expected = 281; break;
+	case MAIN_CONFIG_T_SIGNATURE: expected = 285; break;
+	default: return false;
+	}
+	if(len != expected) {
 		return false;
 	}
 
@@ -200,7 +218,17 @@ bool confparser_deserialize_main_config_t(const uint8_t *buffer, main_config_t *
 		}
 	}
 
-	return true;
+	if(signature == MAIN_CONFIG_T_SIGNATURE)
+	{
+		conf->t_balance_ic_max = buffer_get_float16(buffer, 10, &ind);
+		conf->t_balance_ic_resume = buffer_get_float16(buffer, 10, &ind);
+	}
+	else
+	{
+		conf->t_balance_ic_max = CONF_T_BALANCE_IC_MAX;
+		conf->t_balance_ic_resume = CONF_T_BALANCE_IC_RESUME;
+	}
+	return confparser_balance_limits_valid(conf);
 }
 
 void confparser_set_defaults_main_config_t(main_config_t *conf) {
@@ -281,5 +309,7 @@ void confparser_set_defaults_main_config_t(main_config_t *conf) {
 	conf->soc_full_hold_time_s = CONF_SOC_FULL_HOLD_TIME_S;
 	conf->soc_idle_current_threshold_a = CONF_SOC_IDLE_CURRENT_THRESHOLD_A;
 	conf->soc_idle_hold_time_s = CONF_SOC_IDLE_HOLD_TIME_S;
+	conf->t_balance_ic_max = CONF_T_BALANCE_IC_MAX;
+	conf->t_balance_ic_resume = CONF_T_BALANCE_IC_RESUME;
 }
 

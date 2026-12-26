@@ -8,8 +8,10 @@
 #include "charger.h"
 #include "DVC1124_app.h"
 #include "ppm.h"
+#include "power_app.h"
 
 logged_faults_data logged_faults __attribute__((section(".logged_faults")));
+static bool deep_discharge_inhibit;
 
 void BMS_Logged_Faults_Init(void)
 {
@@ -86,8 +88,7 @@ void BMS_Overvoltage_Protection(void)
 	if((val1 != 0) && (Software_Counter_1ms.Overvoltage_Protection_Delay > overvoltage_delay))	//发生过压并保持1S
 	{
 		lock = 1;
-		CHARG_OFF;					//关闭充电器
-		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
+		Charger_Stop();
 		if(Flag.Overvoltage == 0)
 		{
 			Flag.Overvoltage = 1;
@@ -98,17 +99,6 @@ void BMS_Overvoltage_Protection(void)
 		{
 			lock = 0;
 			Flag.Overvoltage = 0;
-			if(
-				CHARGER == 1 && 
-				Flag.Charge_Allowed &&
-				Flag.Charging_Overcurrent == 0 &&
-				Flag.Overtemperature == 0 &&
-				Flag.Lowtemperature == 0
-			) //过压保护解除并且没有发生充电过流
-			{
-				Flag.Charger_ON = 0;
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
-			}
 			
 			r0 = g_AfeRegs.R0.cleanflag;
 			clean_flag &= ~(1<<6);
@@ -149,9 +139,12 @@ void BMS_Undervoltage_Protection(void)
 		if(Software_Counter_1ms.Undervoltage_No_Charge_Delay >= 800) //延时800ms，避免刚上电系统不稳定误触发
 		{
 			Software_Counter_1ms.Undervoltage_No_Charge_Delay = 60000;
-			Flag.Charger_ON = 1;	//单芯电压低于2.3V，不执行充电逻辑即禁止充电
-			CHARG_OFF;				//关闭充电器
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
+			// A zero-initialized reading before the first scan is not a cell fault.
+			if(DVC1124_Has_Voltage_Sample())
+			{
+				deep_discharge_inhibit = true;
+			}
+			Charger_Stop();
 		}
 	}	
 	else
@@ -298,8 +291,7 @@ void BMS_Charge_Overcurrent_Protection(void)
 	
 	if(DVC_1124.Current_CC2 < max_charge_current)	//20A过流
 	{
-		CHARG_OFF;					//关闭充电器
-		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
+		Charger_Stop();
 		lock = 1;
 		if(Flag.Charging_Overcurrent == 0)
 		{
@@ -316,17 +308,7 @@ void BMS_Charge_Overcurrent_Protection(void)
 			{
 				lock = 0;
 				
-				if(
-					CHARGER == 1 && 
-					Flag.Charge_Allowed &&
-					Flag.Overvoltage == 0 &&
-					Flag.Overtemperature == 0 &&
-					Flag.Lowtemperature == 0
-				)	//充电器插入并且没有发生过压
-				{
-					Flag.Charger_ON = 0;
-					VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
-				}
+				Flag.Charging_Overcurrent = 0;
 				
 				r0 = g_AfeRegs.R0.cleanflag;
 				clean_flag &= ~(1<<1);
@@ -391,8 +373,7 @@ void BMS_Overtemperature_Protection(void)
 		{
 			if(Software_Counter_1ms.Overtemperature_Protection_Delay >= overtemperature_delay)	//过温延时1S
 			{
-				CHARG_OFF;					//关闭充电器
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
+				Charger_Stop();
 				lock = 1;
 				if(Flag.Overtemperature == 0)
 				{
@@ -417,18 +398,6 @@ void BMS_Overtemperature_Protection(void)
 			Software_Counter_1ms.Overtemperature_Protection_Delay = 0;
 			Flag.Overtemperature = 0;
 			lock = 0;
-			
-			if(
-				CHARGER == 1 && 
-				Flag.Charge_Allowed &&
-				Flag.Overvoltage == 0 &&
-				Flag.Charging_Overcurrent == 0 &&
-				Flag.Lowtemperature == 0
-			)	//充电器插入并且没有发生过压 没有发生充电过流
-			{
-				Flag.Charger_ON = 0;
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
-			}
 		}
 	}
 }
@@ -455,8 +424,7 @@ void BMS_Low_Temperature_Protection(void)
 				(DVC_1124.GP4_Temp < charge_min)
 				)
 			{
-				CHARG_OFF;					//关闭充电器
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 0;
+				Charger_Stop();
 				lock = 1;
 				if(Flag.Lowtemperature == 0)
 				{
@@ -485,28 +453,17 @@ void BMS_Low_Temperature_Protection(void)
 	{
 		if(CHARGER == 1)
 		{
-			if( (DVC_1124.GP1_Temp > charge_low_threshold) ||
+			if( (DVC_1124.GP1_Temp > charge_low_threshold) &&
 				(DVC_1124.GP4_Temp > charge_low_threshold)
 				)
 			{
-				if(
-					CHARGER == 1 && 
-					Flag.Charge_Allowed &&
-					Flag.Overvoltage == 0 &&
-					Flag.Charging_Overcurrent == 0 &&
-					Flag.Overtemperature == 0
-				)	//充电器插入并且没有发生过压 没有发生充电过流 没有发生充电过温 没有发生高温
-				{
-					Flag.Charger_ON = 0;
-					VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK = 1;
-				}
 				Flag.Lowtemperature = 0;
 				lock = 0;
 			}
 		}
 		else
 		{
-			if( (DVC_1124.GP1_Temp > abs_low_threshold) ||
+			if( (DVC_1124.GP1_Temp > abs_low_threshold) &&
 				(DVC_1124.GP4_Temp > abs_low_threshold)
 				)
 			{
@@ -570,6 +527,11 @@ void BMS_Protection_Task(void)
 	BMS_Short_Circuit_Protection();			//短路保护
 	BMS_Overtemperature_Protection();		//过温保护		T9
 	BMS_Low_Temperature_Protection();		//低温保护		T10
+	// Protection recovery never changes the user's permission or starts the charger.
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK =
+		DVC1124_Has_Voltage_Sample() && !deep_discharge_inhibit &&
+		!Flag.Short_Circuit && !Flag.Overvoltage &&
+		!Flag.Charging_Overcurrent && !Flag.Overtemperature && !Flag.Lowtemperature;
 	//VESC_Cock_Head();
 }
 

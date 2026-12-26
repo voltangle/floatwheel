@@ -134,6 +134,14 @@
 #endif
 
 // Charge Maximum Temperature (BMS)
+#ifndef CONF_T_BALANCE_IC_MAX
+#define CONF_T_BALANCE_IC_MAX 60
+#endif
+
+#ifndef CONF_T_BALANCE_IC_RESUME
+#define CONF_T_BALANCE_IC_RESUME 50
+#endif
+
 #ifndef CONF_T_BMS_CHARGE_MAX
 #define CONF_T_BMS_CHARGE_MAX 65
 #endif

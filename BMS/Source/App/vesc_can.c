@@ -11,6 +11,7 @@
 #include "BMS_Protection.h"
 #include "coulomb_counter.h"
 #include "cell_resistance.h"
+#include "power_app.h"
 
 extern const uint8_t _binary_bms_config_bin_start[];
 extern const uint8_t _binary_bms_config_bin_end[];
@@ -62,7 +63,7 @@ CAN_BMS_SOC_SOH_TEMP_STAT	BMS_SOC_SOH_TEMP_STAT =
 	.T_Cell_Max = 0,				//单节电池最大温度
 	.Stat.bits = {
 		.Is_Charge_Allowed = 1,
-		.Is_Charge_OK = 1,
+		.Is_Charge_OK = 0, // Wait for a voltage scan and protection checks.
 	},
 };
 
@@ -167,6 +168,31 @@ static const char* BMS_Get_Status_String(void)
 		return "FAULT: Low Temperature";
 	}
 
+	if(Balance_Stop_Pending())
+	{
+		return "FAULT: Balance stop unconfirmed";
+	}
+	if(!Power_Permissions_Saved())
+	{
+		return "FAULT: Permissions not saved";
+	}
+	if(Power_Balance_Allowed() && Balance_Temperature_Blocked())
+	{
+		return Flag.Charge_Allowed ? "Balancing paused: IC temperature" :
+			"Charging off; balance paused: IC temp";
+	}
+	if(!Flag.Charge_Allowed)
+	{
+		if(!Power_Balance_Allowed())
+		{
+			return "Charging and balancing disabled";
+		}
+		return stat->bits.Is_Balancing ? "Charging disabled; balancing" : "Charging disabled";
+	}
+	if(!Power_Balance_Allowed())
+	{
+		return stat->bits.Is_Charging ? "Charging; balancing disabled" : "Balancing disabled";
+	}
 	if(stat->bits.Is_Charging && stat->bits.Is_Balancing)
 	{
 		return "Charging + balancing";
@@ -985,11 +1011,15 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		break;
 
 		case COMM_SET_CUSTOM_CONFIG:
+			if(len < 1)
+			{
+				break;
+			}
 			conf_ptr = &conf;
 			conf_ind = pdata[0];
 
 			if(conf_ind == 0 &&
-				 confparser_deserialize_main_config_t(pdata + 1, conf_ptr))
+				 confparser_deserialize_main_config_t(pdata + 1, len - 1, conf_ptr))
 			{
 				if(conf_ptr->can_baud_rate != storage.config.can_baud_rate)
 				{
@@ -1001,6 +1031,11 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 					DVC1124_config_changed = true;
 				}
 				storage.config = *conf_ptr;
+				Balance_Temperature_Task(false);
+				if(!Power_Balance_Allowed())
+				{
+					Balance_Stop();
+				}
 				Flash_Write_Storage();
 				if(baud_changed)
 				{
@@ -1211,29 +1246,15 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		break;
 
 		case COMM_BMS_SET_CHARGE_ALLOWED:
-			if(pdata[0])
+			if(len == 1 && pdata[0] <= 1)
 			{
-				Flag.Charge_Allowed = 1;
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed = 1;
-				if(Flag.Overvoltage == 0 &&
-					 Flag.Charging_Overcurrent == 0 &&
-					 Flag.Overtemperature == 0 &&
-					 Flag.Lowtemperature == 0)
-				{
-					Flag.Charger_ON = 0;
-				}
-			}
-			else
-			{
-				CHARG_OFF;
-				Flag.Charge_Allowed = 0;
-				VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed = 0;
+				Power_Set_Permissions(pdata[0], Flag.Balance_Allowed);
 			}
 		break;
 
 		case COMM_BMS_SET_BALANCE_OVERRIDE:
 		{
-			if (pdata[0] >= 0 && pdata[0] < AFE_MAX_CELL_CNT)
+			if(len == 2 && pdata[0] < AFE_MAX_CELL_CNT && pdata[1] <= 2)
 			{
 				balance_override[pdata[0]] = pdata[1];
 			}
@@ -1245,13 +1266,9 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		break;
 
 		case COMM_BMS_FORCE_BALANCE:
-			if(pdata[0])
+			if(len == 1 && pdata[0] <= 1)
 			{
-				Flag.Balance_Allowed = 1;
-			}
-			else
-			{
-				Flag.Balance_Allowed = 0;
+				Power_Set_Permissions(Flag.Charge_Allowed, pdata[0]);
 			}
 		break;
 
@@ -1433,6 +1450,7 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			"Charging: %s\n"
 			"Balancing: %s\n"
 			"Charge Allowed: %s\n"
+			"Balance Allowed: %s\n"
 			"Charge OK: %s\n"
 			"CAN TX queue now: %d highest: %d max: %d\n"
 			"CAN RX queue now: %d highest: %d max: %d\n"
@@ -1455,6 +1473,7 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging ? "true" : "false",
 			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing ? "true" : "false",
 			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed ? "true" : "false",
+			Power_Balance_Allowed() ? "true" : "false",
 			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK ? "true" : "false",
 			can_tx_queue_size,
 			can_tx_queue_size_max,

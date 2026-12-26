@@ -37,6 +37,23 @@ MOSFET (GP3), and Ambient. Cell Min/Max are the extrema of the two pack probes
 (GP1 and GP4); Ambient is marked unavailable because the board has no ambient
 sensor. `bms_get_values` includes the GP1/GP4 mapping in its labels.
 
+VESC Tool's charging and balancing switches persist across charger reconnects
+and BMS restarts. Disabling balancing also blocks per-cell overrides. Enabling
+either switch restores permission; protection limits and the configured balance
+mode still apply. VESC status shows disabled functions unless a fault takes
+priority. `hw_status` shows both permissions separately.
+
+Under **General → Balancing**, the DVC1124 IC temperature limits default to
+**60°C pause / 50°C resume**. The first reading at or above the pause limit
+stops all bleed channels, including forced cells. A fresh reading at or below
+the resume limit allows normal balancing decisions again while the BMS is
+awake. Set resume at least 1°C below pause. Missing scans for more than 5 s
+also inhibit balancing. The existing high-temperature fault for the battery
+probes, MOSFET board or IC blocks both charging and balancing.
+
+Low-temperature recovery requires **both** battery probes above the applicable
+recovery threshold. None of these temperature checks switches off discharge.
+
 The cell-resistance measurement algorithm is **experimental and a work in
 progress**. Its estimates are not validated or calibrated and must not be
 treated as authoritative cell-health measurements or used as the basis for

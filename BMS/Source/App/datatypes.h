@@ -1065,6 +1065,8 @@ typedef struct {
 	uint16_t soc_full_hold_time_s;
 	float soc_idle_current_threshold_a;
 	uint16_t soc_idle_hold_time_s;
+	float t_balance_ic_max;
+	float t_balance_ic_resume;
 } main_config_t;
 
 typedef struct {
@@ -1084,8 +1086,8 @@ typedef struct {
 	uint32_t config_init_flag;
 	main_config_t config;
 
-	// Pad since flash is written 4 bytes at a time
-	volatile uint32_t pad1;
+	// Tagged user permissions in the former padding word (same flash layout).
+	uint32_t user_permissions;
 } storage_data;
 
 // Communication commands

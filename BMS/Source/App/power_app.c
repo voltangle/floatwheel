@@ -7,6 +7,66 @@
 #include "flash.h"
 
 static uint8_t resume_from_balance_shutdown = 0;
+static bool charger_start_pending;
+static bool permissions_saved = true;
+
+#define PERMISSIONS_TAG 0x50455200u
+#define ALLOW_CHARGE 1u
+#define ALLOW_BALANCE 2u
+
+void Power_Load_Permissions(void)
+{
+	uint32_t word = storage.user_permissions;
+	// Legacy padding and erased flash default to both permissions enabled.
+	if((word & ~(ALLOW_CHARGE | ALLOW_BALANCE)) != PERMISSIONS_TAG)
+	{
+		word = ALLOW_CHARGE | ALLOW_BALANCE;
+	}
+	Flag.Charge_Allowed = (word & ALLOW_CHARGE) != 0;
+	Flag.Balance_Allowed = (word & ALLOW_BALANCE) != 0;
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed = Flag.Charge_Allowed;
+}
+
+bool Power_Balance_Allowed(void)
+{
+	return Flag.Balance_Allowed && storage.config.balance_mode != BALANCE_MODE_DISABLED;
+}
+
+bool Power_Permissions_Saved(void)
+{
+	return permissions_saved;
+}
+
+void Charger_Stop(void)
+{
+	CHARG_OFF;
+	charger_start_pending = false;
+	Flag.Charger_ON = 0;
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging = 0;
+}
+
+void Power_Set_Permissions(bool charge, bool balance)
+{
+	bool changed = charge != Flag.Charge_Allowed || balance != Flag.Balance_Allowed;
+	Flag.Charge_Allowed = charge;
+	Flag.Balance_Allowed = balance;
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed = charge;
+	if(!charge)
+	{
+		Charger_Stop();
+	}
+	if(!Power_Balance_Allowed() ||
+		(!charge && storage.config.balance_mode == BALANCE_MODE_CHARGING_ONLY))
+	{
+		Balance_Stop();
+	}
+	if(changed || !permissions_saved)
+	{
+		storage.user_permissions = PERMISSIONS_TAG |
+			(charge ? ALLOW_CHARGE : 0u) | (balance ? ALLOW_BALANCE : 0u);
+		permissions_saved = Flash_Write_Storage();
+	}
+}
 
 /**************************************************
  * @brie  :Power_On_Detection()
@@ -195,7 +255,7 @@ void Power_Task(void)
 			CHG_OFF;
 			PDSG_OFF;
 			PCHG_OFF;
-			CHARG_OFF;
+			Charger_Stop();
 			Flag.Key_Boot = 0;
 		
 			if((newBals != 0) &&
@@ -263,28 +323,16 @@ void Power_Task(void)
  **************************************************/
 static void Charger_ON_Step(void)
 {
-	static uint8_t charger_step = 0;
-	
-	switch(charger_step)
+	if(!charger_start_pending)
 	{
-		case 0:
-			Software_Counter_1ms.CHARGER_ON = 0;
-			charger_step++;
-		break;
-		
-		case 1:
-			if(Software_Counter_1ms.CHARGER_ON >= 1000)
-			{
-				CHARG_ON;
-				Flag.Charger_ON = 1;	//充电器开打完成
-
-				charger_step = 0;
-			}
-		break;
-		
-		default:
-			
-		break;
+		Software_Counter_1ms.CHARGER_ON = 0;
+		charger_start_pending = true;
+	}
+	else if(Software_Counter_1ms.CHARGER_ON >= 1000)
+	{
+		CHARG_ON;
+		Flag.Charger_ON = 1;
+		charger_start_pending = false;
 	}
 }
 
@@ -306,32 +354,26 @@ void Charger_Task(void)
 		}
 		Flag.Charger_Boot = 1;
 		VESC_CAN_DATA.pBMS_V_TOT->Charge_Input_Voltage.f = 84; 
-		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging = (
-			1 &
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_Allowed &
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK
-		);
 	}
 	else
 	{
 		
 		Flag.Charger_Boot = 0;
 		VESC_CAN_DATA.pBMS_V_TOT->Charge_Input_Voltage.f = 0; 
-		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging = 0;
 	}
 	
-	if(Flag.Charger_Boot == 0)	
+	if(!Flag.Charger_Boot || Flag.Power != 2 || !Flag.Charge_Allowed ||
+		!VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charge_OK ||
+		Flag.Short_Circuit)
 	{
-		CHARG_OFF;	//充电器拔出，不关机
-		Flag.Charger_ON = 0;
+		Charger_Stop();
+		return;
 	}
-	else if(Flag.Power == 2)	//开机完成
+	if(!Flag.Charger_ON)
 	{
-		if(Flag.Charger_ON == 0)
-		{
-			Charger_ON_Step();
-		}
+		Charger_ON_Step();
 	}
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging = Flag.Charger_ON;
 	
 }
 

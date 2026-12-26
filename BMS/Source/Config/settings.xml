@@ -1756,6 +1756,42 @@ p, li { white-space: pre-wrap; }
             <suffix> s</suffix>
             <vTx>4</vTx>
         </soc_idle_hold_time_s>
+        <t_balance_ic_max>
+            <longName>Pause Balancing at IC Temperature</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>Stop all passive balancing when the DVC1124 reaches this temperature. This limit does not switch off the discharge output.</description>
+            <cDefine>CONF_T_BALANCE_IC_MAX</cDefine>
+            <editorDecimalsDouble>1</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>80</maxDouble>
+            <minDouble>20</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>1</stepDouble>
+            <valDouble>60</valDouble>
+            <vTxDoubleScale>10</vTxDoubleScale>
+            <suffix> °C</suffix>
+            <vTx>7</vTx>
+        </t_balance_ic_max>
+        <t_balance_ic_resume>
+            <longName>Resume Balancing at IC Temperature</longName>
+            <type>1</type>
+            <transmittable>1</transmittable>
+            <description>After a thermal pause, allow balancing again at or below this DVC1124 temperature. Set at least 1 °C below the pause temperature.</description>
+            <cDefine>CONF_T_BALANCE_IC_RESUME</cDefine>
+            <editorDecimalsDouble>1</editorDecimalsDouble>
+            <editorScale>1</editorScale>
+            <editAsPercentage>0</editAsPercentage>
+            <maxDouble>79</maxDouble>
+            <minDouble>0</minDouble>
+            <showDisplay>0</showDisplay>
+            <stepDouble>1</stepDouble>
+            <valDouble>50</valDouble>
+            <vTxDoubleScale>10</vTxDoubleScale>
+            <suffix> °C</suffix>
+            <vTx>7</vTx>
+        </t_balance_ic_resume>
     </Params>
     <SerOrder>
         <ser>controller_id</ser>
@@ -1835,6 +1871,8 @@ p, li { white-space: pre-wrap; }
         <ser>soc_full_hold_time_s</ser>
         <ser>soc_idle_current_threshold_a</ser>
         <ser>soc_idle_hold_time_s</ser>
+        <ser>t_balance_ic_max</ser>
+        <ser>t_balance_ic_resume</ser>
     </SerOrder>
     <Grouping>
         <group>
@@ -1894,6 +1932,9 @@ p, li { white-space: pre-wrap; }
                     <param>vc_balance_end</param>
                     <param>vc_balance_high_threshold_delta</param>
                     <param>balance_max_current</param>
+                    <param>::sep::Balancing Temperature Protection</param>
+                    <param>t_balance_ic_max</param>
+                    <param>t_balance_ic_resume</param>
                 </subgroupParams>
             </subgroup>
             <subgroup>

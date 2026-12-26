@@ -1,6 +1,7 @@
 #include "conf_general.h"
 #include "confparser.h"
 #include "flash.h"
+#include <string.h>
 
 // place storage in retained SRAM2 region
 storage_data storage __attribute__((section(".storage")));
@@ -34,9 +35,22 @@ void Config_Init()
 		storage.conf_flash_write_cnt_init_flag = VAR_INIT_CODE;
 	}
 
-	if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV2)
+	if (storage.config_init_flag != MAIN_CONFIG_T_SIGNATURE)
 	{
-		// Previous development schema had the same fields but an incorrect signature.
+		// The old permission word occupied the first four bytes appended to config.
+		storage.user_permissions = 0;
+		if(storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV3)
+		{
+			memcpy(&storage.user_permissions, &storage.config.t_balance_ic_max,
+				sizeof(storage.user_permissions));
+		}
+		storage.config.t_balance_ic_max = CONF_T_BALANCE_IC_MAX;
+		storage.config.t_balance_ic_resume = CONF_T_BALANCE_IC_RESUME;
+	}
+
+	if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV3 ||
+		storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV2)
+	{
 		storage.config_init_flag = MAIN_CONFIG_T_SIGNATURE;
 	}
 	else if (storage.config_init_flag == MAIN_CONFIG_T_SIGNATURE_PREV)

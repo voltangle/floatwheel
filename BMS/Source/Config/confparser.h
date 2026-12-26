@@ -11,11 +11,13 @@
 #define MAIN_CONFIG_T_SIGNATURE_LEGACY	2648653715
 #define MAIN_CONFIG_T_SIGNATURE_PREV	2648653716
 #define MAIN_CONFIG_T_SIGNATURE_PREV2	2648653717
-#define MAIN_CONFIG_T_SIGNATURE		1904939936
+#define MAIN_CONFIG_T_SIGNATURE_PREV3	1904939936
+#define MAIN_CONFIG_T_SIGNATURE		3656100548u
 
 // Functions
 int32_t confparser_serialize_main_config_t(uint8_t *buffer, const main_config_t *conf);
-bool confparser_deserialize_main_config_t(const uint8_t *buffer, main_config_t *conf);
+bool confparser_deserialize_main_config_t(const uint8_t *buffer, uint32_t len, main_config_t *conf);
+bool confparser_balance_limits_valid(const main_config_t *conf);
 void confparser_set_defaults_main_config_t(main_config_t *conf);
 
 // CONFPARSER_H_

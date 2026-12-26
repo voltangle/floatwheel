@@ -53,6 +53,7 @@ int main(void)
 
 	RCC_GetClocksFreqValue(&System_Clock);
 	Config_Init();
+	Power_Load_Permissions();
 	BMS_Cell_Resistance_Init();
 	BMS_Counter_Init();
 	BMS_Logged_Faults_Init();

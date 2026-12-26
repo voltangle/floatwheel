@@ -45,6 +45,7 @@ typedef struct
 extern DVC1124_Type	DVC_1124;
 
 void DVC1124_Task(void);
+bool DVC1124_Has_Voltage_Sample(void);
 void DVC1124_Get_Sample_Diagnostics(DVC1124_Sample_Diagnostics *diagnostics);
 float GetPowerLevel(float battery_voltage);
 

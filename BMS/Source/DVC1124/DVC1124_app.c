@@ -7,6 +7,11 @@
 DVC1124_Type	DVC_1124;
 static DVC1124_Sample_Diagnostics sample_diagnostics;
 
+bool DVC1124_Has_Voltage_Sample(void)
+{
+	return sample_diagnostics.voltage_reads_ok != 0;
+}
+
 #define CurrentSenseResistance_mR      1            //电流采样电阻值（单位mR)
 
 static bool DVC1124_Current_Zero_Conditions_Are_Safe(void)
@@ -148,6 +153,7 @@ void DVC1124_Task(void)
 	}
 	
 	Software_Counter_1ms.DVC_1124 = 0;
+	Balance_Temperature_Task(false);
 	sample_diagnostics.task_polls++;
 	sample_diagnostics.current_calibration_done =
 		DVC11XX_Current_Zero_Calibration_Is_Done() ? 1u : 0u;
@@ -162,6 +168,7 @@ void DVC1124_Task(void)
 			{
 				sample_diagnostics.voltage_reads_ok++;
 				DVC1124_Voltage();
+				Balance_Temperature_Task(true);
 				voltage_sample_ready = true;
 				if(DVC11XX_ReadRegs(AFE_ADDR_R(103), 3))
 				{

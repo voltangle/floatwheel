@@ -8,13 +8,18 @@
 #include "CellBalance.h"
 #include "DVC1124_app.h"
 #include "datatypes.h"
+#include "power_app.h"
+#include "confparser.h"
 #include <math.h>
 
-u8 bOTC;//过温标志位
+static bool ic_hot;
+static bool temperature_unavailable = true;
+static bool stop_pending;
 int uiCellVmin,uiCellVmax;
 int	uiCellvotage[AFE_MAX_CELL_CNT];
 u32	uiBalMaskFlags=0,uiBalMaskFlags_Prepared=0;
 u32 newBals = 0;
+static u32 shouldBals;
 u32 newBals_max = 0;
 /*
 	Override balancing decision per cell
@@ -24,20 +29,46 @@ u32 newBals_max = 0;
  */
 uint8_t balance_override[AFE_MAX_CELL_CNT];
 
-/**
-	* @说明	芯片过温保护
-	* @参数	过温阈值 u8 temp
-	* @返回值	
-	* @注	
-*/
-void OverTempProtect(u8 temp){
-float t;
-	t=DVC11XX_Calc_ChipTemp();//获取芯片温度
-	
-	if(t>=temp)
-	bOTC=1;		//过温置位
-	else
-	bOTC=0;
+bool Balance_Temperature_Blocked(void)
+{
+	return ic_hot || temperature_unavailable || Flag.Overtemperature;
+}
+
+bool Balance_Stop_Pending(void)
+{
+	return stop_pending;
+}
+
+void Balance_Temperature_Task(bool fresh)
+{
+	static uint32_t last_scan_ms;
+	uint32_t now = (uint32_t)Software_Counter_1ms.System_Time;
+	float temp = DVC_1124.IC_Temp;
+	if(fresh)
+	{
+		last_scan_ms = now;
+		temperature_unavailable = !isfinite(temp) || temp < -40.0f;
+	}
+	// A stalled VADC must not leave the bleed resistors running unchecked.
+	if(now - last_scan_ms > 5000u || !confparser_balance_limits_valid(&storage.config))
+	{
+		temperature_unavailable = true;
+	}
+	if(!temperature_unavailable)
+	{
+		if(temp >= storage.config.t_balance_ic_max)
+		{
+			ic_hot = true;
+		}
+		else if(fresh && temp <= storage.config.t_balance_ic_resume)
+		{
+			ic_hot = false;
+		}
+	}
+	if(stop_pending || Balance_Temperature_Blocked())
+	{
+		Balance_Stop();
+	}
 }
 
 /**
@@ -76,6 +107,23 @@ void CalcuVolMaxMin(void){
 	}
 }
 
+void Balance_Stop(void)
+{
+	shouldBals = 0;
+	if(stop_pending || newBals || g_AfeRegs.R103_R105.CB[0] || g_AfeRegs.R103_R105.CB[1] ||
+		g_AfeRegs.R103_R105.CB[2] || VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i)
+	{
+		stop_pending = !Balance_Contrl(0);
+		if(stop_pending)
+		{
+			return;
+		}
+	}
+	newBals = 0;
+	VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i = 0;
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing = 0;
+}
+
 /**
 	* @说明	自动均衡处理
 	* @参数	
@@ -84,7 +132,6 @@ void CalcuVolMaxMin(void){
 */
 void BalanceProcess(void)
 {
-	static u32 shouldBals = 0;
 	u8 i;
 	uint16_t charge_start = storage.config.vc_charge_start * 1000;  // mV
 	uint16_t balance_min = storage.config.vc_balance_min * 1000;  // mV
@@ -93,22 +140,19 @@ void BalanceProcess(void)
 	uint16_t balance_high_threshold = storage.config.vc_balance_high_threshold_delta * 1000;  // mV
 	uint16_t limit;
 	
-	newBals = 0;
-	
 	uiBalMaskFlags=(g_AfeRegs.R103_R105.CB[0]<<16)+(g_AfeRegs.R103_R105.CB[1]<<8)+g_AfeRegs.R103_R105.CB[2];//刷新当前均衡位
 
-	// Keep passive balancing off until the startup CC2 zero calibration is complete.
-	if(!DVC11XX_Current_Zero_Calibration_Is_Done())
+	// Per-cell overrides must never bypass global inhibits.
+	if(stop_pending || Balance_Temperature_Blocked() ||
+		!Power_Balance_Allowed() || !DVC11XX_Current_Zero_Calibration_Is_Done() ||
+		(storage.config.balance_mode == BALANCE_MODE_CHARGING_ONLY &&
+		 !VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging) ||
+		fabsf(DVC_1124.Current_CC2) > storage.config.balance_max_current)
 	{
-		shouldBals = 0;
-		if(uiBalMaskFlags != 0)
-		{
-			Balance_Contrl(0);
-			VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i = 0;
-			VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing = 0;
-		}
+		Balance_Stop();
 		return;
 	}
+	newBals = 0;
 	
 	for(i=0;i<storage.config.cell_num;i++)
 	{
@@ -135,17 +179,6 @@ void BalanceProcess(void)
 		// balancing ended - reset flags
 		shouldBals = 0;
 	}
-	if(
-		// ... respect the balance mode setting
-		storage.config.balance_mode == BALANCE_MODE_DISABLED ||
-		(storage.config.balance_mode == BALANCE_MODE_CHARGING_ONLY && !VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging) ||
-		// ... respect the temporary balance override
-		Flag.Balance_Allowed == 0 ||
-		// ... respect the current limit setting
-		fabsf(DVC_1124.Current_CC2) > storage.config.balance_max_current)
-	{
-		newBals = 0;
-	}
 	for(i=0;i<storage.config.cell_num;i++)
 	{
 		// ... respect per cell overrides
@@ -167,12 +200,13 @@ void BalanceProcess(void)
 			break;
 		}
 	}
-	if(newBals != uiBalMaskFlags)
+	if(newBals != uiBalMaskFlags && !Balance_Contrl(newBals))
 	{
-		Balance_Contrl(newBals);
-		VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i = newBals;
-		VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing = newBals ? 1 : 0;
+		stop_pending = true;
+		newBals = uiBalMaskFlags;
 	}
+	VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i = newBals;
+	VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Balancing = newBals != 0;
 	
 //	for(i=0;i<storage.config.cell_num;i++)
 //	{
