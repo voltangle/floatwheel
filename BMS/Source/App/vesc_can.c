@@ -1589,6 +1589,7 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 		VESC_Printf(can_id,
 			"Cell DCIR (mOhm); first voltage scan >=1s after step; I+ discharge.\n"
 			"V:%lu/%lu CC2:%lu/%lu cal:%u calls:%lu | events:%lu ok:%lu abort:%lu\n"
+			"Last scan interval:%lums period write errors:%lu\n"
 			"I:%ld base:%ld dI:%ldmA cand:%s bal:%lu gap:%lu invalid:%lu jfail:%lu\n"
 			"Cell\tR\tSpread\tN\tTempC\tQuality\n",
 			(unsigned long)samples.vadc_ready,
@@ -1600,6 +1601,8 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			(unsigned long)diagnostics.candidates,
 			(unsigned long)diagnostics.accepted_events,
 			(unsigned long)diagnostics.unstable_aborts,
+			(unsigned long)samples.voltage_interval_ms,
+			(unsigned long)samples.period_write_errors,
 			(long)(diagnostics.last_current_a * 1000.0f),
 			(long)(diagnostics.baseline_current_a * 1000.0f),
 			(long)(diagnostics.last_delta_current_a * 1000.0f),

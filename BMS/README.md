@@ -62,6 +62,16 @@ probes, MOSFET board or IC blocks both charging and balancing.
 Low-temperature recovery requires **both** battery probes above the applicable
 recovery threshold. None of these temperature checks switches off discharge.
 
+The DVC1124 scans cell voltages and temperatures every **256 ms** when
+no cells are balancing, including during charging. While any bleed channel
+is active (automatic or forced), it scans every **2,048 ms** to preserve
+the time available for balancing between scans. CC2 current measurements
+remain at 256 ms. The firmware checks the period after each successful
+scan and balance decision, so switching back can take one slow scan.
+`bms_cell_res` shows the interval between the last two successful voltage
+reads (0 until the second read) and the number of failed period writes.
+Allow for the 20 ms polling granularity when checking the interval.
+
 The cell-resistance measurement algorithm is **experimental and a work in
 progress**. Its estimates are not validated or calibrated and must not be
 treated as authoritative cell-health measurements or used as the basis for
@@ -70,8 +80,7 @@ safety-critical decisions.
 The `bms_cell_res` VESC Tool terminal command reports per-cell effective DCIR
 estimates. The estimator accepts stable discharge-current rises of at least
 5 A and uses the first fresh cell-voltage scan at least 1 s after the rise.
-The VADC is synchronized to every eighth CC2 cycle, so voltage scans can be
-several seconds apart; the estimator allows up to 5 s between scans. It ignores
+The estimator allows up to 5 s between scans. It ignores
 events while balancing and retains the latest five accepted estimates per cell
 in RAM; values are not persisted across reboot.
 The reported spread and quality label are diagnostic indicators, not calibrated

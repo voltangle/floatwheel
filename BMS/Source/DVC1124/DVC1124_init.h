@@ -38,6 +38,10 @@ typedef struct
 
 #pragma pack (pop)
 
+// Synchronized VADC periods in units of the 256 ms CC2 cycle.
+#define VAMP_EVERY_CC2 0u
+#define VAMP_EVERY_EIGHTH_CC2 3u
+
 void DVC1124_Init(void);
 
 #endif

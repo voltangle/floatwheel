@@ -34,6 +34,8 @@ typedef struct
 	uint32_t status_reads_ok;
 	uint32_t vadc_ready;
 	uint32_t voltage_reads_ok;
+	uint32_t voltage_interval_ms;
+	uint32_t period_write_errors;
 	uint32_t cc2_ready;
 	uint32_t cc2_reads_ok;
 	uint32_t calibrated_current_samples;

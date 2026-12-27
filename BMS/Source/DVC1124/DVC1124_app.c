@@ -135,6 +135,24 @@ void DVC1124_Voltage(void)
 		cell_max;
 }
 
+static void DVC1124_Update_Scan_Period(void)
+{
+	// Bleeding is only possible between scans. Preserve the long idle
+	// window until the bleed channels have been successfully switched off.
+	uint8_t period = (newBals || Balance_Stop_Pending()) ?
+		VAMP_EVERY_EIGHTH_CC2 : VAMP_EVERY_CC2;
+	if(g_AfeRegs.R110.VAMP != period)
+	{
+		// R110 is read back with the balance mask on every fresh scan.
+		// A missed change is retried using the next actual register value.
+		g_AfeRegs.R110.VAMP = period;
+		if(!DVC11XX_WriteRegs(AFE_ADDR_R(110), 1))
+		{
+			sample_diagnostics.period_write_errors++;
+		}
+	}
+}
+
 /**************************************************
  * @brie  :DVC1124_Task()
  * @note  :DVC1124任务
@@ -144,6 +162,7 @@ void DVC1124_Voltage(void)
 void DVC1124_Task(void)
 {	
 	static float current_cc2_last = 0;
+	static uint32_t last_scan_ms;
 	bool voltage_sample_ready = false;
 	uint64_t now_ms;
 	
@@ -166,14 +185,21 @@ void DVC1124_Task(void)
 			sample_diagnostics.vadc_ready++;
 			if(DVC11XX_ReadRegs(AFE_ADDR_R(7), 0x45))	//读电压
 			{
+				uint32_t scan_ms = (uint32_t)Software_Counter_1ms.System_Time;
+				if(sample_diagnostics.voltage_reads_ok)
+				{
+					sample_diagnostics.voltage_interval_ms = scan_ms - last_scan_ms;
+				}
+				last_scan_ms = scan_ms;
 				sample_diagnostics.voltage_reads_ok++;
 				DVC1124_Voltage();
 				Balance_Temperature_Task(true);
 				voltage_sample_ready = true;
-				if(DVC11XX_ReadRegs(AFE_ADDR_R(103), 3))
+				// Read the balance mask through the VADC control register.
+				if(DVC11XX_ReadRegs(AFE_ADDR_R(103), 8))
 				{
-					//CalcuVolMaxMin();	//电压最大最小值计算
-					BalanceProcess();	//自动均衡处理
+					BalanceProcess();
+					DVC1124_Update_Scan_Period();
 				}
 				
 			}
