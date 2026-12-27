@@ -1,6 +1,7 @@
 #include "coulomb_counter.h"
 #include "flash.h"
 #include "vesc_can.h"
+#include <math.h>
 
 enum
 {
@@ -13,7 +14,8 @@ enum
 	COUNTER_COUNT
 };
 
-static float counters[COUNTER_COUNT];
+// Keep small sample increments at high lifetime totals. Flash and CAN stay float.
+static double counters[COUNTER_COUNT];
 static float previous_current_a;
 static float previous_voltage_v;
 static uint64_t previous_time_ms;
@@ -31,12 +33,13 @@ static void BMS_Counter_Publish(void)
 
 void BMS_Counter_Init(void)
 {
+	float saved[COUNTER_COUNT];
+	bool loaded = Flash_Load_Counters(saved);
 	uint32_t i;
 	for(i = 0; i < COUNTER_COUNT; i++)
 	{
-		counters[i] = 0.0f;
+		counters[i] = loaded ? saved[i] : 0.0;
 	}
-	(void)Flash_Load_Counters(counters);
 	have_previous_sample = false;
 	BMS_Counter_Publish();
 }
@@ -85,7 +88,29 @@ void BMS_Counter_Update(float current_a, float voltage_v, uint64_t time_ms)
 
 void BMS_Counter_Save(void)
 {
-	(void)Flash_Save_Counters(counters);
+	float saved[COUNTER_COUNT];
+	for(uint32_t i = 0; i < COUNTER_COUNT; i++)
+	{
+		saved[i] = (float)counters[i];
+	}
+	(void)Flash_Save_Counters(saved);
+}
+
+bms_lifetime_stats_t BMS_Counter_Stats(float capacity_ah)
+{
+	bms_lifetime_stats_t stats = {
+		.charged_ah = counters[COUNTER_CHARGE_AH],
+		.discharged_ah = counters[COUNTER_DISCHARGE_AH],
+		.charged_wh = counters[COUNTER_CHARGE_WH],
+		.discharged_wh = counters[COUNTER_DISCHARGE_WH],
+		.equivalent_cycles = NAN
+	};
+	if(isfinite(capacity_ah) && capacity_ah > 0.0f)
+	{
+		stats.equivalent_cycles = (stats.charged_ah + stats.discharged_ah) /
+			(2.0 * capacity_ah);
+	}
+	return stats;
 }
 
 void BMS_Counter_Reset(bool reset_ah, bool reset_wh)

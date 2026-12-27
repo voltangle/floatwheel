@@ -35,7 +35,15 @@ is checked into the source tree.
 Temperature telemetry uses VESC Tool format v1: IC, Cell Min, Cell Max,
 MOSFET (GP3), and Ambient. Cell Min/Max are the extrema of the two pack probes
 (GP1 and GP4); Ambient is marked unavailable because the board has no ambient
-sensor. `bms_get_values` includes the GP1/GP4 mapping in its labels.
+sensor.
+
+The `bms_stats` terminal command reports lifetime charged and discharged Ah
+and Wh, total throughput, configured pack capacity and equivalent full cycles:
+`(charged Ah + discharged Ah) / (2 × pack capacity in Ah)`. This includes
+regenerative charging. Set capacity to the original pack rating; changing it
+recalculates the entire history. Invalid capacity displays `--` for cycles.
+Totals start when tracking began, survive trip-counter resets and are saved
+on orderly shutdown. An unexpected reset can lose the current session.
 
 VESC Tool's charging and balancing switches persist across charger reconnects
 and BMS restarts. Disabling balancing also blocks per-cell overrides. Enabling

@@ -1344,6 +1344,23 @@ static const char *terminal_decimal(char *out, double value, int digits)
 #define DEC2(value) terminal_decimal((char[16]){0}, (value), 2)
 #define DEC3(value) terminal_decimal((char[16]){0}, (value), 3)
 
+static const char *terminal_quantity(char *out, double value, const char *unit)
+{
+	static const char *const prefixes[] = {"", "k", "M", "G", "T", "P", "E"};
+	size_t index = 0;
+	// Promote before rounding would display 1000.00 in the smaller unit.
+	while(fabs(value) >= 999.995 && index + 1 < sizeof(prefixes) / sizeof(prefixes[0]))
+	{
+		value /= 1000.0;
+		index++;
+	}
+	snprintf(out, 24, "%s %s%s", DEC2(value), prefixes[index], unit);
+	return out;
+}
+
+#define AH(value) terminal_quantity((char[24]){0}, (value), "Ah")
+#define WH(value) terminal_quantity((char[24]){0}, (value), "Wh")
+
 void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 {
 	int i;
@@ -1500,71 +1517,21 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 	{
 		VESC_Printf(can_id, "Uptime: %s s\n", DEC2(Software_Counter_1ms.System_Time / 1000.0));
 	}
-	else if (strcmp(str, "bms_get_values") == 0)
+	else if (strcmp(str, "bms_stats") == 0)
 	{
-		VESC_Printf(
-			can_id,
-			"V tot: %s V charge: %s\n"
-			"I in: %s I in_ic: %s\n"
-			"Ah: %s Wh: %s\n"
-			"Ah charge tot: %s discharge tot: %s\n"
-			"Wh charge tot: %s discharge tot: %s",
-			DEC2(VESC_CAN_DATA.pBMS_V_TOT->Total_Voltage.f),
-			DEC2(VESC_CAN_DATA.pBMS_V_TOT->Charge_Input_Voltage.f),
-			DEC2(VESC_CAN_DATA.pBMS_I->Input_Current.f),
-			DEC2(VESC_CAN_DATA.pBMS_I->Input_Current_BMS_IC.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH->Ah_Counter.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH->Wh_Counter.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Ah_Charge_Total.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Ah_Discharge_Total.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH_CHG_TOTAL->Wh_Charge_Total.f),
-			DEC2(VESC_CAN_DATA.pBMS_AH_WH_DIS_TOTAL->Wh_Discharge_Total.f)
-		);
-
-		// Batch rows to keep a full 24-cell report within the CAN TX queue.
-		char rows[224] = "Cell\tV\tBalancing";
-		size_t used = strlen(rows);
-		for(i=0;i<storage.config.cell_num;i++)
-		{
-			unsigned int mv = VESC_CAN_DATA.pBMS_V_CELL->BMS_Single_Voltage[i];
-			used += snprintf(rows + used, sizeof(rows) - used, "\nC%d\t%u.%03u\t%s",
-				i+1, mv / 1000, mv % 1000,
-				(VESC_CAN_DATA.pBMS_BAL->BMS_BAT.i & (1u << i)) ? "Yes" : "No");
-			if((i+1) % 12 == 0 || i+1 == storage.config.cell_num)
-			{
-				VESC_Printf(can_id, "%s", rows);
-				used = 0;
-			}
-		}
-
-		static const char *const temp_names[MAX_TEMP_SENSORS] = {
-			[BMS_TEMP_IC] = "IC",
-			[BMS_TEMP_CELL_MIN] = "Cell Min (GP1/GP4)",
-			[BMS_TEMP_CELL_MAX] = "Cell Max (GP1/GP4)",
-			[BMS_TEMP_MOSFET] = "MOSFET board",
-			[BMS_TEMP_AMBIENT] = "Ambient (not fitted)"
-		};
-		used = snprintf(rows, sizeof(rows), "Temp\tdeg C");
-		for(i=0;i<MAX_TEMP_SENSORS;i++)
-		{
-			used += snprintf(rows + used, sizeof(rows) - used, "\nT%d %s\t%s", i+1, temp_names[i],
-				DEC2(VESC_CAN_DATA.pBMS_TEMPS->BMS_Single_Temp[i] / 100.0));
-		}
-		VESC_Printf(can_id, "%s", rows);
-
-		VESC_Printf(
-			can_id,
-			"Hum: %s temp: %s\n"
-			"Highest cell temp: %s\n"
-			"Soc: %s Soh: %s\n"
-			"Can id: %d\n",
-			DEC2(VESC_CAN_DATA.pBMS_HUM->Humidity / 100.0),
-			DEC2(VESC_CAN_DATA.pBMS_HUM->Temp_Hum_Sensor / 100.0),
-			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->T_Cell_Max),
-			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soc * 100),
-			DEC2(VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Soh * 100),
-			storage.config.controller_id
-		);
+		float capacity = storage.config.battery_capacity_ah;
+		bms_lifetime_stats_t stats = BMS_Counter_Stats(capacity);
+		VESC_Printf(can_id,
+			"Equivalent full cycles: %s\n"
+			"Configured capacity: %s\n"
+			"Lifetime charged: %s / %s\n"
+			"Lifetime discharged: %s / %s\n"
+			"Total throughput: %s / %s\n",
+			DEC2(stats.equivalent_cycles), AH(capacity),
+			AH(stats.charged_ah), WH(stats.charged_wh),
+			AH(stats.discharged_ah), WH(stats.discharged_wh),
+			AH(stats.charged_ah + stats.discharged_ah),
+			WH(stats.charged_wh + stats.discharged_wh));
 	}
 	else if (strcmp(str, "bms_cell_res") == 0)
 	{
@@ -1677,7 +1644,7 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			"hw_status      Show hardware status\n"
 			"fw_info        Show firmware details\n"
 			"uptime         Show seconds since boot\n"
-			"bms_get_values Show BMS readings\n"
+			"bms_stats      Show equivalent full cycles and lifetime throughput\n"
 			"bms_cell_res   Show per-cell discharge resistance (DCIR)\n"
 		);
 	}
