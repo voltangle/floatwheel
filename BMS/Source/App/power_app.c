@@ -9,6 +9,7 @@
 static uint8_t resume_from_balance_shutdown = 0;
 static bool charger_start_pending;
 static bool permissions_saved = true;
+static bool reboot_requested;
 
 #define PERMISSIONS_TAG 0x50455200u
 #define ALLOW_CHARGE 1u
@@ -35,6 +36,17 @@ bool Power_Balance_Allowed(void)
 bool Power_Permissions_Saved(void)
 {
 	return permissions_saved;
+}
+
+void Power_Request_Reboot(void)
+{
+	reboot_requested = true;
+	Balance_Stop();
+}
+
+bool Power_Reboot_Requested(void)
+{
+	return reboot_requested;
 }
 
 void Charger_Stop(void)
@@ -233,6 +245,19 @@ static void Power_Boot_Step(void)
  **************************************************/
 void Power_Task(void)
 {
+	if(reboot_requested && Flag.Power == 2)
+	{
+		// Keep the BMS powered until the AFE confirms all bleed channels stopped.
+		Balance_Stop();
+		if(!Balance_Stop_Pending() && newBals == 0 &&
+			 g_AfeRegs.R103_R105.CB[0] == 0 &&
+			 g_AfeRegs.R103_R105.CB[1] == 0 &&
+			 g_AfeRegs.R103_R105.CB[2] == 0)
+		{
+			Flag.Power = 3;
+		}
+	}
+
 		
 	switch(Flag.Power)
 	{
@@ -269,6 +294,12 @@ void Power_Task(void)
 
 			CAN_Reset();
 			BMS_Counter_Save();
+
+			if(reboot_requested)
+			{
+				Flash_Set_Reboot_Request();
+				NVIC_SystemReset();
+			}
 			
 			if(Flag.Software_Reset == 0)
 			{

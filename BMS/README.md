@@ -77,6 +77,13 @@ progress**. Its estimates are not validated or calibrated and must not be
 treated as authoritative cell-health measurements or used as the basis for
 safety-critical decisions.
 
+The VESC `COMM_REBOOT` command is accepted only while the BMS is fully on,
+the charger is disconnected and the controller is not moving. It inhibits new
+balance decisions and waits for all active bleed channels to stop before
+saving counters and resetting. Startup recognizes the retained reboot marker
+and runs the normal power-on sequence rather than entering the ordinary
+post-reset shutdown path.
+
 The `bms_cell_res` VESC Tool terminal command reports per-cell effective DCIR
 estimates. The estimator accepts stable discharge-current rises of at least
 5 A and uses the first fresh cell-voltage scan at least 1 s after the rise.

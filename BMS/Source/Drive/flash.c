@@ -565,3 +565,19 @@ bool Flash_Did_Return_From_Bootloader(void)
 	bootloader_trigger = 0;
 	return true;
 }
+
+void Flash_Set_Reboot_Request(void)
+{
+	bootloader_trigger = BMS_REBOOT_MAGIC_WORD;
+}
+
+bool Flash_Did_Request_Reboot(void)
+{
+	if(bootloader_trigger != BMS_REBOOT_MAGIC_WORD)
+	{
+		return false;
+	}
+
+	bootloader_trigger = 0;
+	return true;
+}

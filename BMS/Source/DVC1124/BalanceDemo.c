@@ -143,7 +143,7 @@ void BalanceProcess(void)
 	uiBalMaskFlags=(g_AfeRegs.R103_R105.CB[0]<<16)+(g_AfeRegs.R103_R105.CB[1]<<8)+g_AfeRegs.R103_R105.CB[2];//刷新当前均衡位
 
 	// Per-cell overrides must never bypass global inhibits.
-	if(stop_pending || Balance_Temperature_Blocked() ||
+	if(stop_pending || Power_Reboot_Requested() || Balance_Temperature_Blocked() ||
 		!Power_Balance_Allowed() || !DVC11XX_Current_Zero_Calibration_Is_Done() ||
 		(storage.config.balance_mode == BALANCE_MODE_CHARGING_ONLY &&
 		 !VESC_CAN_DATA.pBMS_SOC_SOH_TEMP_STAT->Stat.bits.Is_Charging) ||

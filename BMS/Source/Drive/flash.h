@@ -29,6 +29,7 @@
 #endif
 #define BOOTLOADER_INIT_MAGIC_WORD        0xB00720AD
 #define BOOTLOADER_DONE_MAGIC_WORD        0xB007600D
+#define BMS_REBOOT_MAGIC_WORD             0xB005B007
 
 extern uint32_t bootloader_trigger;
 
@@ -60,5 +61,7 @@ void Flash_Enter_Bootloader(void);
 void Flash_Exit_Bootloader(void);
 void Flash_Maybe_Jump_To_Bootloader(void);
 bool Flash_Did_Return_From_Bootloader(void);
+void Flash_Set_Reboot_Request(void);
+bool Flash_Did_Request_Reboot(void);
 
 #endif

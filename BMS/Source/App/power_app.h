@@ -15,6 +15,8 @@
 void Power_Task(void);
 void Power_Load_Permissions(void);
 void Power_Set_Permissions(bool charge, bool balance);
+void Power_Request_Reboot(void);
+bool Power_Reboot_Requested(void);
 bool Power_Permissions_Saved(void);
 bool Power_Balance_Allowed(void);
 void Charger_Stop(void);

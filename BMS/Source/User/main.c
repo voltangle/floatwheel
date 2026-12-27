@@ -50,6 +50,7 @@ RCC_ClocksType System_Clock;
 int main(void)
 {
 	Flash_Maybe_Jump_To_Bootloader();
+	bool intentional_reboot = Flash_Did_Request_Reboot();
 
 	RCC_GetClocksFreqValue(&System_Clock);
 	Config_Init();
@@ -97,10 +98,21 @@ int main(void)
 	}
 	else if(((RCC->CTRLSTS>>28)&1) == 1)	//软件复位
 	{
+		if(intentional_reboot)
+		{
+#if IWDG_DEBUG
+			IWDG_Init();
+#endif
+			Flag.Power = 1;
+			Flag.Software_Reset = 0;
+		}
+		else
+		{
 #if IWDG_DEBUG			
-		Flag.Power = 3;
+			Flag.Power = 3;
 #endif		
-		Flag.Software_Reset = 1;
+			Flag.Software_Reset = 1;
+		}
 	
 	}
 	else 

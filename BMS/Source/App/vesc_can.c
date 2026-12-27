@@ -1316,12 +1316,11 @@ void VESC_Process_Command(uint8_t *pdata,uint16_t len,uint8_t reply_to)
 		break;
 
 		case COMM_REBOOT:
-			if(Flag.Power != 0 &&
+			if(Flag.Power == 2 &&
 				 Flag.Charger_ON == 0 &&
 				 !VESC_CAN_Is_Moving())
 			{
-				Flag.Software_Reset = 1;
-				Flag.Power = 3;
+				Power_Request_Reboot();
 			}
 		break;
 
