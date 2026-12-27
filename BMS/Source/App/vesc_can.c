@@ -666,17 +666,36 @@ VESC_CAN_RX_TYPE VESC_CAN_RX_DATA =
 	.pSTATUS_5 = &STATUS_5,
 };
 
-can_queued_message can_rx_queue[CAN_RX_QUEUE_SIZE];
-int can_rx_queue_head = 0;
-int can_rx_queue_size = 0;
-int can_rx_queue_size_max = 0;
+// Single producer (CAN IRQ) and single consumer (main loop). One spare
+// slot distinguishes full from empty without a shared read-modify-write.
+#define RX_SLOTS (CAN_RX_QUEUE_SIZE + 1u)
+static can_queued_message can_rx_queue[RX_SLOTS];
+static unsigned rx_read;
+static unsigned rx_write;
+static volatile unsigned rx_high_water;
+static volatile uint32_t rx_drops;
+static volatile uint32_t rx_overruns;
+static uint32_t rx_crc_errors;
+
+static unsigned rx_depth(unsigned read, unsigned write)
+{
+	return (write + RX_SLOTS - read) % RX_SLOTS;
+}
+
+void VESC_CAN_RX_Overrun(void)
+{
+	rx_overruns++;
+}
 
 void VESC_CAN_RX_Inte(CanRxMessage *can_rx_struct)
 {
-	int i;
 	uint8_t id = can_rx_struct->ExtId & 0xFF;
 	uint32_t vesc_can_cmd = can_rx_struct->ExtId>>8;
-	can_queued_message *message = can_rx_queue + (can_rx_queue_head + can_rx_queue_size) % CAN_RX_QUEUE_SIZE;
+	if(can_rx_struct->IDE != CAN_ID_EXT || can_rx_struct->RTR != CAN_RTRQ_DATA ||
+		can_rx_struct->DLC > 8 || vesc_can_cmd > UINT8_MAX)
+	{
+		return;
+	}
 
 	if(id != 255 &&
 		 id != storage.config.controller_id &&
@@ -688,20 +707,26 @@ void VESC_CAN_RX_Inte(CanRxMessage *can_rx_struct)
 	{
 		return;
 	}
-	if(can_rx_queue_size == CAN_RX_QUEUE_SIZE)
+	unsigned write = __atomic_load_n(&rx_write, __ATOMIC_RELAXED);
+	unsigned next = (write + 1u) % RX_SLOTS;
+	unsigned read = __atomic_load_n(&rx_read, __ATOMIC_ACQUIRE);
+	if(next == read)
 	{
+		rx_drops++;
 		return;
 	}
 
-	message->can_id = can_rx_struct->ExtId & 0xFF;
-	message->can_packet_id = can_rx_struct->ExtId>>8;
+	can_queued_message *message = &can_rx_queue[write];
+	message->can_id = id;
+	message->can_packet_id = vesc_can_cmd;
 	message->len = can_rx_struct->DLC;
 	memcpy(message->data, can_rx_struct->Data, can_rx_struct->DLC);
 
-	can_rx_queue_size++;
-	if(can_rx_queue_size > can_rx_queue_size_max)
+	__atomic_store_n(&rx_write, next, __ATOMIC_RELEASE);
+	unsigned depth = rx_depth(read, next);
+	if(depth > rx_high_water)
 	{
-		can_rx_queue_size_max = can_rx_queue_size;
+		rx_high_water = depth;
 	}
 }
 
@@ -709,20 +734,27 @@ uint8_t rx_buffer[RX_BUFFER_SIZE];
 
 void VESC_CAN_Receive_Task(void)
 {
-	if(
-		 // check if there is a new message to process
-		 can_rx_queue_size == 0 ||
-		 // wait if there's a transmit backlog
-		 can_tx_queue_size > 0)
+	unsigned read = __atomic_load_n(&rx_read, __ATOMIC_RELAXED);
+	if(read == __atomic_load_n(&rx_write, __ATOMIC_ACQUIRE))
 	{
 		return;
 	}
 
-	can_queued_message *message = can_rx_queue + can_rx_queue_head;
-	uint8_t id = message->can_id;
-	uint8_t vesc_can_cmd = message->can_packet_id;
-	uint8_t len = message->len;
-	uint8_t *pdata =  message->data;
+	// Copy before releasing the slot: processing can include a flash write.
+	can_queued_message message = can_rx_queue[read];
+	uint8_t id = message.can_id;
+	uint8_t vesc_can_cmd = message.can_packet_id;
+	uint8_t len = message.len;
+	uint8_t *pdata = message.data;
+	// Leave room for large command replies, but never block fragment
+	// reassembly or controller status on a pending telemetry burst.
+	if((vesc_can_cmd == CAN_PACKET_PROCESS_RX_BUFFER ||
+		vesc_can_cmd == CAN_PACKET_PROCESS_SHORT_BUFFER) &&
+		can_tx_queue_size > CAN_TX_QUEUE_SIZE - 128)
+	{
+		return;
+	}
+	__atomic_store_n(&rx_read, (read + 1u) % RX_SLOTS, __ATOMIC_RELEASE);
 	
 	int32_t ind = 0;
 	uint16_t rx_buffer_len;
@@ -736,18 +768,21 @@ void VESC_CAN_Receive_Task(void)
 		switch(vesc_can_cmd)
 		{
 			case CAN_PACKET_FILL_RX_BUFFER:
+				if(len < 2) break;
 				memcpy(rx_buffer+pdata[0],pdata+1,len-1);
 			break;
 
 			case CAN_PACKET_FILL_RX_BUFFER_LONG:
+				if(len < 3) break;
 				rx_buffer_ind = buffer_get_uint16(pdata, &ind);
-				if(rx_buffer_ind < RX_BUFFER_SIZE)
+				if(rx_buffer_ind + len - 2 <= RX_BUFFER_SIZE)
 				{
 					memcpy(rx_buffer+rx_buffer_ind,pdata+ind,len-2);
 				}
 			break;
 
 			case CAN_PACKET_PROCESS_RX_BUFFER:
+				if(len < 6) break;
 				received_id = pdata[ind++];
 				commands_send = pdata[ind++];
 
@@ -758,7 +793,12 @@ void VESC_CAN_Receive_Task(void)
 				}
 
 				crc = buffer_get_uint16(pdata, &ind);
-				if(crc16(rx_buffer,rx_buffer_len) == crc)
+				if(crc16(rx_buffer,rx_buffer_len) != crc)
+				{
+					rx_crc_errors++;
+					break;
+				}
+				else
 				{
 					switch(commands_send)
 					{
@@ -782,6 +822,7 @@ void VESC_CAN_Receive_Task(void)
 			break;
 
 			case CAN_PACKET_PROCESS_SHORT_BUFFER:
+				if(len < 3) break;
 				received_id = pdata[ind++];
 				commands_send = pdata[ind++];
 
@@ -859,8 +900,6 @@ void VESC_CAN_Receive_Task(void)
 
 	}
 
-	can_rx_queue_head = (can_rx_queue_head + 1) % CAN_RX_QUEUE_SIZE;
-	can_rx_queue_size--;
 }
 
 bool VESC_Check_Command_HW(uint8_t *pdata,int32_t *ind)
@@ -1470,7 +1509,8 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			"Balance Allowed: %s\n"
 			"Charge OK: %s\n"
 			"CAN TX queue now: %d highest: %d max: %d\n"
-			"CAN RX queue now: %d highest: %d max: %d\n"
+			"CAN RX queue now: %u highest: %u max: %d\n"
+			"CAN RX drops: %lu FIFO overruns: %lu CRC errors: %lu\n"
 			"Configuration flash write counter: %d\n",
 			HW_NAME,
 			VESC_FW_VERSION_MAJOR,
@@ -1495,9 +1535,13 @@ void VESC_Process_Terminal_Command(char *str,uint8_t can_id)
 			can_tx_queue_size,
 			can_tx_queue_size_max,
 			CAN_TX_QUEUE_SIZE,
-			can_rx_queue_size,
-			can_rx_queue_size_max,
+			rx_depth(__atomic_load_n(&rx_read, __ATOMIC_RELAXED),
+				__atomic_load_n(&rx_write, __ATOMIC_ACQUIRE)),
+			rx_high_water,
 			CAN_RX_QUEUE_SIZE,
+			(unsigned long)rx_drops,
+			(unsigned long)rx_overruns,
+			(unsigned long)rx_crc_errors,
 			storage.conf_flash_write_cnt
 		);
 	}

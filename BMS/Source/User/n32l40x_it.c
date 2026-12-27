@@ -142,10 +142,15 @@ CanRxMessage CAN_RX_Config;
 
 void CAN_RX0_IRQHandler(void)
 {
-	if(CAN_GetIntStatus(CAN,CAN_INT_FMP0) != RESET)
-	{ 
-		CAN_ClearINTPendingBit(CAN,CAN_INT_FMP0);
-		CAN_ReceiveMessage(CAN,0,&CAN_RX_Config);
+	while(CAN_PendingMessage(CAN, CAN_FIFO0))
+	{
+		// Releasing the FIFO entry can also clear the overrun flag.
+		if(CAN_GetFlagSTS(CAN, CAN_FLAG_FFOVR0) != RESET)
+		{
+			VESC_CAN_RX_Overrun();
+			CAN_ClearFlag(CAN, CAN_FLAG_FFOVR0);
+		}
+		CAN_ReceiveMessage(CAN,CAN_FIFO0,&CAN_RX_Config);
 		VESC_CAN_RX_Inte(&CAN_RX_Config);
 	}
     
